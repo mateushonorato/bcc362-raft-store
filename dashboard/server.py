@@ -759,7 +759,20 @@ def recover_store_sync(store_id: str) -> dict:
         svcs = get_swarm_services_by_prefix("store", 5)
         idx = int(store_id.replace("store", ""))
         if idx in svcs:
-            subprocess.run(["docker", "service", "scale", "-d", f"{svcs[idx]}=1"], capture_output=True, text=True, timeout=10)
+            svc = svcs[idx]
+            insp = subprocess.run(
+                ["docker", "service", "inspect", "--format", "{{.Spec.Mode.Replicated.Replicas}}", svc],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            desired = insp.stdout.strip() if insp.returncode == 0 else "1"
+            if desired == "0":
+                subprocess.run(["docker", "service", "scale", "-d", f"{svc}=1"], capture_output=True, text=True, timeout=10)
+            else:
+                # Com restart_policy=none, se desired==1 e a tarefa saiu, scale=1 não recria o container;
+                # update --force força o Swarm a agendar uma nova tarefa na AZ correspondente.
+                subprocess.run(["docker", "service", "update", "--force", "-d", svc], capture_output=True, text=True, timeout=15)
     else:
         cname = _docker_container_name_for_store(store_id)
         if cname:

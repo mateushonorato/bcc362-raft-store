@@ -159,10 +159,12 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ├── docker-compose.ten-nodes.yml    # Overlay opcional para 10 nós Sync + 10 clientes
 ├── docker-compose.unequal.yml      # Overlay de carga desigual (client1 em rajada)
 ├── docker-compose.dashboard.yml    # Orquestração do Dashboard Web conectado à rede tp3-net
-├── docker-stack.yml                # Stack Docker Swarm (3 VMs OCI: store1/2/3 distribuídos entre vm1/vm2/vm3)
+├── docker-stack.yml                # Stack Docker Swarm Multi-AZ (Azure chilecentral: vm1/vm2/vm3 em Zonas 1/2/3)
 ├── docker-stack.ten-nodes.yml      # Extensão Swarm para 10 nós Sync
 ├── docker-stack.unequal.yml        # Override Swarm de carga desigual
-├── docker-stack.dashboard.yml      # Stack Swarm do Dashboard Web
+├── docker-stack.dashboard.yml      # Stack Swarm do Dashboard Web (:8080)
+├── azure/
+│   └── cluster.sh                  # Automação Multi-AZ na Azure (deploy, start, stop, verify, destroy)
 ├── SLIDES_OUTLINE.md               # Roteiro completo dos 13 slides + script da demonstração de 8 minutos
 └── README.md                       # Documentação completa do TP3
 ```
@@ -214,14 +216,29 @@ curl -s "http://localhost:7002/store/read?mode=local"
 python3 verifier.py --observer http://localhost:9000 --stores http://localhost:7001,http://localhost:7002,http://localhost:7003
 ```
 
-### 6.4. Execução Distribuída na Oracle Cloud (Docker Swarm — 3 VMs)
-O arquivo [docker-stack.yml](docker-stack.yml) posiciona `store1` na `vm1`, `store2` na `vm2` e `store3` na `vm3`, com volumes persistentes e `restart_policy: condition: none` para testes reais de queda de réplica entre máquinas virtuais distintas:
+### 6.4. Execução Distribuída na Microsoft Azure (Docker Swarm Multi-AZ — 3 Zonas)
+Em vez de um único plano de controle isolado, a implantação em nuvem do TP3 utiliza **3 Managers Swarm distribuídos em 3 Availability Zones distintas** na região `chilecentral` (Santiago — menor latência até o Brasil entre as regiões permitidas na assinatura acadêmica, dentro da cota de **6 vCPUs**), garantindo tolerância real a falhas de host e de datacenter tanto no Cluster Store quanto no orquestrador:
+
+| Nó / AZ | IP Privado (`vnet-tp3`) | SKU & Disco (`chilecentral`) | Papel no Swarm | Serviços Posicionados ([docker-stack.yml](docker-stack.yml)) |
+| :--- | :---: | :--- | :--- | :--- |
+| `vm1` (Zone 1) | `10.30.1.11` | `Standard_B2als_v2` (2 vCPU, 4 GB RAM, `StandardSSD_LRS` 30 GB) | Manager Leader | `store1`, `observer`, `dashboard` (`:8080`), `node1`, `client1` |
+| `vm2` (Zone 2) | `10.30.1.12` | `Standard_B2ats_v2` (2 vCPU, 1 GB RAM + 1 GB swap, `StandardSSD_LRS` 30 GB) | Manager | `store2`, `node2`, `node3`, `client2`, `client3` |
+| `vm3` (Zone 3) | `10.30.1.13` | `Standard_B2ats_v2` (2 vCPU, 1 GB RAM + 1 GB swap, `StandardSSD_LRS` 30 GB) | Manager | `store3`, `node4`, `node5`, `client4`, `client5` |
+
+- **Segurança de Rede e Custos:** O Network Security Group (`nsg-tp3`) expõe externamente apenas `22/tcp` (SSH) e `8080/tcp` (Dashboard, restrito ao IP interno `10.30.1.11` da `vm1`); toda a comunicação Raft (`7000`), Sync (`8000`) e Observer (`9000`) trafega exclusivamente pela rede privada `10.30.1.0/24` / overlay VXLAN `syncnet`. Custo de computação em execução é de ~US$ 0,079/h (~US$ 0,094/h com 3 IPs Públicos Standard).
+- **Resultados Observados Multi-AZ:** RTT médio inter-AZ medido entre zonas `0,87–1,21 ms` (`vm1↔vm2 = 1,213 ms`, `vm1↔vm3 = 0,871 ms`, `vm2↔vm3 = 0,944 ms`); após os 50 pedidos iniciais dos clientes distribuídos nas 3 zonas, `verifier.py` confirmou `passed=true`, `applied_once=50`, `applied_multiple=0`, `lost_confirmed_count=0`, `overlap_events=0`, `replicas_converged=true`, além de failover real do líder entre zonas (`store1` Zona 1 → `store3` Zona 3) e recuperação automática via `docker service update --force`.
+
 ```bash
-# Em cada uma das 3 VMs:
-docker build -t cluster-sync:latest .
-# Na VM1 (Manager), após construir tp3-dashboard:latest:
-docker stack deploy -c docker-stack.yml tp3
-docker stack deploy -c docker-stack.dashboard.yml tp3
+# 1. Provisionar infraestrutura (ou usar VMs existentes na assinatura Azure for Students)
+# 2. Enviar código, construir imagens em paralelo nas 3 AZs e subir a stack:
+./azure/cluster.sh deploy
+./azure/cluster.sh verify          # executa verifier.py no cluster distribuído
+./azure/cluster.sh status          # mostra IPs, estados e http://<VM1_PUBLIC_IP>:8080
+
+# 3. Controle de créditos entre testes e seminário (desalocar zera custo de vCPU):
+./azure/cluster.sh stop            # az vm deallocate em vm1, vm2, vm3
+./azure/cluster.sh start           # religa as 3 VMs em paralelo
+./azure/cluster.sh destroy         # remove todo o Resource Group ao fim do curso
 ```
 
 ### 6.5. Reproduzir Todos os Experimentos e Gráficos do TP3

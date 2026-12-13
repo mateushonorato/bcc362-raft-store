@@ -1,3 +1,7 @@
+# TP3 Docker Swarm Stack — 3-AZ Multi-Datacenter Placement (Azure chilecentral)
+#   vm1 (Zone 1 / az1, Manager 1): observer, store1, dashboard (:8080), node1, client1
+#   vm2 (Zone 2 / az2, Manager 2): store2, node2, node3, client2, client3
+#   vm3 (Zone 3 / az3, Manager 3): store3, node4, node5, client4, client5
 networks:
   syncnet:
     driver: overlay
