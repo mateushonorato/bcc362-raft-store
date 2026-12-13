@@ -463,6 +463,119 @@ class TestRaftLocalClusterIntegration(unittest.TestCase):
             time.sleep(0.1)
         self.assertTrue(reconciled)
 
+    def test_during_replication_pause_and_omission_partition_readindex(self):
+        leader = self._wait_leader()
+        followers = [s for s in self.peers if s != leader]
+
+        # Escrita base antes da pausa controlada
+        code1, w1 = _post_json(
+            f"{self.peers[leader]}/store/write",
+            {"request_id": "p-001", "client_id": "p", "sync_node": "node1", "fencing_token": 1},
+        )
+        self.assertEqual(code1, 200)
+        self.assertEqual(w1["r_value"], 1)
+
+        # Mantém janela longa de eleição durante a subetapa de pause controlado (250ms)
+        # para validar atomicidade de replication_paused antes de failover por omissão.
+        for n in self.nodes.values():
+            with n.lock:
+                n.election_min_s = 0.9
+                n.election_max_s = 1.3
+                n.election_timeout_s = 1.1
+
+        # Arma during_replication em modo pause (rep=0): trava replicação antes dos followers
+        code_h, resp_h = _post_json(
+            f"{self.peers[leader]}/admin/fault",
+            {
+                "action": "set_hook",
+                "hook": "during_replication",
+                "mode": "pause",
+                "pause_ms": 250,
+                "replicate_to_n": 0,
+                "trigger_after": 1,
+            },
+        )
+        self.assertEqual(code_h, 200)
+        self.assertEqual(resp_h["status"], "ok")
+
+        write_res = {}
+
+        def _bg_write():
+            write_res["resp"] = _post_json(
+                f"{self.peers[leader]}/store/write",
+                {"request_id": "p-002", "client_id": "p", "sync_node": "node1", "fencing_token": 2},
+                timeout=6.0,
+            )
+
+        t_wr = threading.Thread(target=_bg_write, daemon=True)
+        t_wr.start()
+
+        # Enquanto pausado, replication_paused fica True e nenhum seguidor recebe p-002
+        paused_observed = False
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if self.nodes[leader].replication_paused:
+                paused_observed = True
+                break
+            time.sleep(0.01)
+        self.assertTrue(paused_observed)
+        time.sleep(0.06)
+        for f in followers:
+            _, st_f = _get_json(f"{self.peers[f]}/store/state")
+            log_reqs = [e.get("request_id") for e in st_f.get("log", [])]
+            self.assertNotIn("p-002", log_reqs)
+
+        t_wr.join(timeout=5.0)
+        self.assertIn("resp", write_res)
+        self.assertEqual(write_res["resp"][0], 200)
+        self.assertEqual(write_res["resp"][1]["r_value"], 2)
+        self.assertFalse(self.nodes[leader].replication_paused)
+
+        # Restaura timers rápidos para testar eleição e ReadIndex sob omissão simétrica
+        for n in self.nodes.values():
+            with n.lock:
+                n.election_min_s = 0.16
+                n.election_max_s = 0.30
+                n.election_timeout_s = 0.22
+
+        # Omissão simétrica isolando o líder atual
+        _post_json(
+            f"{self.peers[leader]}/admin/fault",
+            {"action": "set_omission", "drop_peers": followers, "drop_rate": 0.0},
+        )
+        for f in followers:
+            _post_json(
+                f"{self.peers[f]}/admin/fault",
+                {"action": "set_omission", "drop_peers": [leader], "drop_rate": 0.0},
+            )
+
+        # Maioria restante elege novo líder; antigo líder falha ReadIndex (503) sem split-brain
+        new_leader = self._wait_leader(exclude={leader}, timeout=5.0)
+        self.assertNotEqual(new_leader, leader)
+        code_rd, rd_err = _get_json(f"{self.peers[leader]}/store/read?mode=linearizable")
+        self.assertEqual(code_rd, 503)
+        self.assertEqual(rd_err.get("reason"), "READ_INDEX_QUORUM_FAILED")
+
+        # Cura partição e valida STEP_DOWN + convergência
+        for sid in self.peers:
+            _post_json(
+                f"{self.peers[sid]}/admin/fault",
+                {"action": "set_omission", "drop_peers": [], "drop_rate": 0.0},
+            )
+
+        conv = False
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            states = [_get_json(f"{self.peers[sid]}/store/state")[1] for sid in self.peers]
+            if (
+                all(s["counter"] == 2 for s in states)
+                and self.nodes[leader].role == "FOLLOWER"
+            ):
+                conv = True
+                break
+            time.sleep(0.08)
+        self.assertTrue(conv)
+
 
 if __name__ == "__main__":
     unittest.main()

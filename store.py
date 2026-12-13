@@ -221,6 +221,7 @@ class RaftStoreNode:
         # Hooks de falha controlada e omissão (Família F2)
         self.hooks: dict[str, dict] = {}
         self.omission_config: dict = {"drop_peers": set(), "drop_rate": 0.0}
+        self.replication_paused: bool = False
 
         # Carrega estado persistido em disco
         self._load_persisted_state()
@@ -331,6 +332,7 @@ class RaftStoreNode:
             self.rpcs_received = 0
             self.hooks = {}
             self.omission_config = {"drop_peers": set(), "drop_rate": 0.0}
+            self.replication_paused = False
             self.last_heartbeat_mono = time.monotonic()
             self.election_timeout_s = self._next_election_timeout()
             self._persist_meta_locked()
@@ -789,9 +791,13 @@ class RaftStoreNode:
     # Replicação e Heartbeats (AppendEntries)
     # -----------------------------------------------------------------------
 
-    def _replicate_to_peer(self, peer_id: str, term: int) -> bool:
+    def _replicate_to_peer(self, peer_id: str, term: int, bypass_pause: bool = False) -> bool:
         with self.lock:
-            if self.role != "LEADER" or self.current_term != term:
+            if (
+                self.role != "LEADER"
+                or self.current_term != term
+                or (self.replication_paused and not bypass_pause)
+            ):
                 return False
             next_idx = max(1, self.next_index.get(peer_id, len(self.log) + 1))
             prev_idx = next_idx - 1
@@ -845,7 +851,12 @@ class RaftStoreNode:
                     self.next_index[peer_id] = max(1, c_idx)
             return False
 
-    def _replicate_to_all_peers(self, term: int, peer_subset: list[str] | None = None) -> int:
+    def _replicate_to_all_peers(
+        self,
+        term: int,
+        peer_subset: list[str] | None = None,
+        bypass_pause: bool = False,
+    ) -> int:
         if not self.running:
             return 1
         peers = list(peer_subset) if peer_subset is not None else list(self.remote_peers.keys())
@@ -856,7 +867,7 @@ class RaftStoreNode:
 
         try:
             futures = [
-                self.rpc_pool.submit(self._replicate_to_peer, pid, term)
+                self.rpc_pool.submit(self._replicate_to_peer, pid, term, bypass_pause)
                 for pid in peers
             ]
         except RuntimeError:
@@ -996,16 +1007,19 @@ class RaftStoreNode:
     # Hooks de Falha Controlada (Família F2)
     # -----------------------------------------------------------------------
 
+    def _consume_hook_locked(self, hook_name: str) -> dict | None:
+        cfg = self.hooks.get(hook_name)
+        if not cfg:
+            return None
+        remaining = int(cfg.get("trigger_after", 1)) - 1
+        if remaining > 0:
+            cfg["trigger_after"] = remaining
+            return None
+        return self.hooks.pop(hook_name)
+
     def _consume_hook(self, hook_name: str) -> dict | None:
         with self.lock:
-            cfg = self.hooks.get(hook_name)
-            if not cfg:
-                return None
-            remaining = int(cfg.get("trigger_after", 1)) - 1
-            if remaining > 0:
-                cfg["trigger_after"] = remaining
-                return None
-            return self.hooks.pop(hook_name)
+            return self._consume_hook_locked(hook_name)
 
     def _execute_hook_action(self, hook_name: str, cfg: dict, context: str) -> None:
         mode = cfg.get("mode", "crash")
@@ -1154,19 +1168,26 @@ class RaftStoreNode:
                 waiter = existing_waiter
 
             remote_list = list(self.remote_peers.keys())
+            hook_repl = self._consume_hook_locked("during_replication")
+            if hook_repl:
+                # Impede replicação em background enquanto o hook M3 estiver em execução (pause ou pre-exit)
+                self.replication_paused = True
 
         # Hook F2 Momento 3: durante a replicação às réplicas (após WAL local do líder)
-        hook_repl = self._consume_hook("during_replication")
         if hook_repl:
-            rep_n = max(0, min(int(hook_repl.get("replicate_to_n", 0)), len(remote_list)))
-            if rep_n > 0:
-                chosen = remote_list[:rep_n]
-                self._replicate_to_all_peers(entry_term, peer_subset=chosen)
-            self._execute_hook_action(
-                "during_replication",
-                hook_repl,
-                f"req={request_id}, idx={entry_idx}, replicate_to_n={rep_n}",
-            )
+            try:
+                rep_n = max(0, min(int(hook_repl.get("replicate_to_n", 0)), len(remote_list)))
+                if rep_n > 0:
+                    chosen = remote_list[:rep_n]
+                    self._replicate_to_all_peers(entry_term, peer_subset=chosen, bypass_pause=True)
+                self._execute_hook_action(
+                    "during_replication",
+                    hook_repl,
+                    f"req={request_id}, idx={entry_idx}, replicate_to_n={rep_n}",
+                )
+            finally:
+                with self.lock:
+                    self.replication_paused = False
 
         # Dispara replicação imediata nas threads dedicadas sem esperar tick do heartbeat
         self._wakeup_all_replicators()
@@ -1371,6 +1392,7 @@ class RaftStoreNode:
         if action == "clear_hooks":
             with self.lock:
                 self.hooks.clear()
+                self.replication_paused = False
             return {"status": "ok", "hooks": []}
 
         if action == "set_omission":

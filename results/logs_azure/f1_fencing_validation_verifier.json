@@ -1,0 +1,106 @@
+{
+  "passed": true,
+  "authoritative_store": "store2",
+  "quorum_readable": true,
+  "alive_replicas": 3,
+  "total_cluster_replicas": 3,
+  "replicas_converged": true,
+  "all_replicas_integrity_ok": true,
+  "r_counter": 4,
+  "r_history_len": 4,
+  "sync_verification": {
+    "total_completed": 5,
+    "overlap_events": 0,
+    "max_concurrent": 1
+  },
+  "client_summary": {
+    "total_unique_requests": 5,
+    "committed": 4,
+    "unknown_final": 0,
+    "stale_fencing": 1,
+    "not_applied_final": 0,
+    "total_attempts": 0,
+    "total_retries": 0,
+    "client_dedup_hits": 0,
+    "latency_p50_ms": 23.16,
+    "latency_p95_ms": 24.85
+  },
+  "classification_counts": {
+    "applied_once": 4,
+    "applied_multiple": 0,
+    "not_applied": 1,
+    "unknown": 0
+  },
+  "classification": {
+    "applied_once": [
+      "f1seed-001",
+      "f1seed-002",
+      "f1seed-003",
+      "f1seed-004"
+    ],
+    "applied_multiple": [],
+    "not_applied": [
+      "f1stale-001"
+    ],
+    "unknown": []
+  },
+  "unknown_breakdown": {
+    "present_in_r": 0,
+    "absent_in_r": 0,
+    "present_ids": [],
+    "absent_ids": []
+  },
+  "lost_confirmed_count": 0,
+  "lost_confirmed": [],
+  "store_metrics": {
+    "dedup_hits": 0,
+    "store_dedup_hits_sum": 0,
+    "fencing_rejections": 1,
+    "log_conflicts_detected": 0,
+    "log_conflicts_resolved": 0
+  },
+  "replicas": {
+    "store1": {
+      "role": "FOLLOWER",
+      "term": 1,
+      "commit_index": 5,
+      "last_applied": 5,
+      "counter": 4,
+      "history_len": 4,
+      "duplicate_request_ids": [],
+      "integrity_ok": true,
+      "dedup_hits": 0,
+      "fencing_rejections": 0,
+      "log_conflicts_detected": 0,
+      "log_conflicts_resolved": 0
+    },
+    "store2": {
+      "role": "LEADER",
+      "term": 1,
+      "commit_index": 5,
+      "last_applied": 5,
+      "counter": 4,
+      "history_len": 4,
+      "duplicate_request_ids": [],
+      "integrity_ok": true,
+      "dedup_hits": 0,
+      "fencing_rejections": 1,
+      "log_conflicts_detected": 0,
+      "log_conflicts_resolved": 0
+    },
+    "store3": {
+      "role": "FOLLOWER",
+      "term": 1,
+      "commit_index": 5,
+      "last_applied": 5,
+      "counter": 4,
+      "history_len": 4,
+      "duplicate_request_ids": [],
+      "integrity_ok": true,
+      "dedup_hits": 0,
+      "fencing_rejections": 0,
+      "log_conflicts_detected": 0,
+      "log_conflicts_resolved": 0
+    }
+  }
+}

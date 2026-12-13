@@ -495,6 +495,8 @@ class NaimiTrehelNode:
 
                 last_reason = err_data.get("reason", f"HTTP_{e.code}")
                 with self.state_lock:
+                    if e.code == 503:
+                        self.store_cooldown_until[target_url] = time.monotonic() + 4.0
                     if self.store_leader_hint == target_url:
                         self.store_leader_hint = None
 

@@ -3,17 +3,21 @@
 collect_metrics_tp3.py — Automação de Experimentos, Falhas Controladas e Métricas (TP3)
 BCC362 — Sistemas Distribuídos | UFOP | Professor Joubert Lima
 
-Executa a bateria completa exigida pela Seção 8 do TP3 (pelo menos 3 repetições
-por cenário com sementes distintas), cobrindo:
-  - baseline_no_fault         : Referência sem falhas
-  - f2_m1_follower_idle       : F2 Momento 1 — Queda de seguidor sem operação + reintegração
-  - f2_m1_leader_idle         : F2 Momento 1 — Queda de líder sem operação + eleição + reintegração
-  - f2_m2_before_append       : F2 Momento 2a — Queda do líder pré-WAL + reenvio + reintegração
-  - f2_m2_before_reply        : F2 Momento 2b — Queda do líder pós-commit/pré-ACK + deduplicação + reintegração
-  - f2_m3_replication_conflict: F2 Momento 3a — Queda pós-WAL (rep=0) + conflito de log na reintegração
-  - f2_m3_replication_partial : F2 Momento 3b — Queda durante replicação (rep=1) + NOOP commit + deduplicação
-  - f2_quorum_loss            : Perda de quórum (2/3 caem) -> bloqueio seguro -> recuperação
-  - f1_fencing_validation     : Validação de proteção contra escrita atrasada via fencing token (F1)
+Suporta execução tanto local (Docker Compose, `--mode local`) quanto distribuída em nuvem
+(Docker Swarm Multi-AZ, `--mode swarm --stack tp3`).
+
+Executa a bateria completa (pelo menos 3 repetições por cenário com sementes distintas):
+  - baseline_no_fault            : Referência sem falhas
+  - f2_m1_follower_idle          : F2 M1 — Queda de seguidor sem op + verificação read 200 + reintegração
+  - f2_m1_leader_idle            : F2 M1 — Queda de líder sem op + eleição + reintegração
+  - f2_m2_before_append          : F2 M2a — Queda do líder pré-WAL + reenvio + reintegração
+  - f2_m2_before_reply           : F2 M2b — Queda do líder pós-commit/pré-ACK + deduplicação + reintegração
+  - f2_m3_replication_conflict   : F2 M3a — Queda pós-WAL (rep=0) + conflito de log determinístico na reintegração
+  - f2_m3_replication_partial    : F2 M3b — Queda durante replicação (rep=1) + NOOP commit + deduplicação
+  - f2_quorum_loss               : F2 Perda de quórum (2/3 caem) -> bloqueio seguro -> recuperação + catch-up 3ª réplica
+  - f2_omission_partition        : F2 Partição/omissão simétrica isolando o líder -> failover maioria -> reconciliação
+  - f2_read_consistency_validation : Validação linearizable (líder/ReadIndex) vs local (stale em seguidor isolado)
+  - f1_fencing_validation        : Validação de proteção contra escrita atrasada via fencing token (F1)
 
 Exporta JSON completo, CSV consolidado e logs selecionados + relatórios do verifier.py.
 """
@@ -26,6 +30,8 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import verifier as tp3_verifier
 
@@ -53,13 +59,25 @@ def run_cmd(cmd: str, env: dict | None = None, check: bool = True):
     return res
 
 
-def get_json(url: str, timeout: float = 1.5) -> dict | None:
+def get_json_status(url: str, timeout: float = 1.5) -> tuple[int, dict | None]:
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            data = json.loads(raw) if raw else {}
+        except json.JSONDecodeError:
+            data = {"raw": raw}
+        return e.code, data
     except Exception:
-        return None
+        return 0, None
+
+
+def get_json(url: str, timeout: float = 1.5) -> dict | None:
+    code, data = get_json_status(url, timeout=timeout)
+    return data if code == 200 else None
 
 
 def post_json(url: str, payload: dict, timeout: float = 4.0) -> tuple[int, dict]:
@@ -84,7 +102,8 @@ def post_json(url: str, payload: dict, timeout: float = 4.0) -> tuple[int, dict]
 def wait_for_http(url: str, timeout: float = 45.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if get_json(url, timeout=1.0) is not None:
+        code, _ = get_json_status(url, timeout=1.2)
+        if code > 0:
             return True
         time.sleep(0.25)
     return False
@@ -96,7 +115,7 @@ def get_cluster_leaders(exclude: set[str] | None = None) -> list[tuple[int, str,
     for sid, url in STORE_URLS.items():
         if sid in exclude:
             continue
-        st = get_json(f"{url}/store/status", timeout=0.6)
+        st = get_json(f"{url}/store/status", timeout=0.8)
         if st and st.get("role") == "LEADER":
             leaders.append((int(st.get("term", 0)), sid, st))
     leaders.sort(reverse=True)
@@ -104,7 +123,7 @@ def get_cluster_leaders(exclude: set[str] | None = None) -> list[tuple[int, str,
 
 
 def wait_for_leader(
-    min_term: int = 1, exclude: set[str] | None = None, timeout: float = 15.0
+    min_term: int = 1, exclude: set[str] | None = None, timeout: float = 25.0
 ) -> tuple[str, int]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -123,7 +142,7 @@ def get_followers(exclude: set[str] | None = None) -> list[str]:
     for sid, url in STORE_URLS.items():
         if sid in exclude:
             continue
-        st = get_json(f"{url}/store/status", timeout=0.6)
+        st = get_json(f"{url}/store/status", timeout=0.8)
         if st and st.get("role") == "FOLLOWER":
             out.append(sid)
     return out
@@ -133,26 +152,34 @@ def wait_store_down(store_id: str, timeout: float = 30.0) -> float:
     url = STORE_URLS[store_id]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if get_json(f"{url}/store/status", timeout=0.5) is None:
+        if get_json(f"{url}/store/status", timeout=0.6) is None:
             return time.monotonic()
         time.sleep(0.08)
     raise TimeoutError(f"{store_id} não caiu dentro de {timeout}s")
 
 
-def wait_store_up_and_caught_up(store_id: str, leader_id: str, timeout: float = 20.0) -> float:
+def wait_store_up_and_caught_up(
+    store_id: str, leader_id: str | None = None, min_term: int = 0, timeout: float = 35.0
+) -> float:
     url = STORE_URLS[store_id]
-    l_url = STORE_URLS[leader_id]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        st = get_json(f"{url}/store/status", timeout=0.6)
-        lst = get_json(f"{l_url}/store/status", timeout=0.6)
+        st = get_json(f"{url}/store/status", timeout=0.8)
+        target_leader = leader_id
+        if not target_leader:
+            leaders = get_cluster_leaders(exclude={store_id})
+            if leaders:
+                target_leader = leaders[0][1]
+        lst = get_json(f"{STORE_URLS[target_leader]}/store/status", timeout=0.8) if target_leader else None
         if st and lst:
             if (
-                int(st.get("commit_index", 0)) >= int(lst.get("commit_index", 0))
+                int(st.get("term", 0)) >= min_term
+                and int(st.get("commit_index", 0)) >= int(lst.get("commit_index", 0))
                 and int(st.get("counter", 0)) == int(lst.get("counter", 0))
+                and int(st.get("last_applied", 0)) == int(st.get("commit_index", 0))
             ):
                 return time.monotonic()
-        time.sleep(0.12)
+        time.sleep(0.15)
     raise TimeoutError(f"{store_id} não convergiu após reintegração em {timeout}s")
 
 
@@ -175,54 +202,201 @@ def wait_clients_finished(expected_requests: int, timeout: float = 180.0) -> dic
 def wait_min_committed(target_count: int, timeout: float = 45.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        rep = get_json(f"{OBSERVER_URL}/audit/report", timeout=1.0)
+        rep = get_json(f"{OBSERVER_URL}/audit/report", timeout=1.2)
         if rep and int(rep.get("summary", {}).get("committed", 0)) >= target_count:
             return
         time.sleep(0.2)
     raise TimeoutError(f"Timeout aguardando {target_count} pedidos confirmados")
 
 
-def start_infra(env_vars: dict) -> None:
-    run_cmd("docker compose down -v --remove-orphans", check=False)
-    infra_str = " ".join(INFRA_SERVICES)
-    run_cmd(f"docker compose up -d {infra_str}", env=env_vars)
-    if not wait_for_http(f"{OBSERVER_URL}/stats", timeout=45):
-        raise RuntimeError("Observer não respondeu")
+def clear_all_store_faults() -> None:
+    for url in STORE_URLS.values():
+        post_json(url + "/admin/fault", {"action": "set_omission", "drop_peers": [], "drop_rate": 0.0}, timeout=2.0)
+        post_json(url + "/admin/fault", {"action": "clear_hooks"}, timeout=2.0)
+
+
+def ensure_clients_idle_swarm(stack: str, timeout: float = 45.0) -> None:
+    svcs = " ".join(f"{stack}_{c}" for c in CLIENT_SERVICES)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        res = run_cmd(f"docker service ps --filter desired-state=running -q {svcs}", check=False)
+        if res.returncode == 0 and not res.stdout.strip():
+            return
+        time.sleep(0.5)
+    raise TimeoutError(f"Clientes Swarm ainda ativos após {timeout}s")
+
+
+def restart_store(store_id: str, mode: str, stack: str) -> None:
+    if mode == "swarm":
+        svc = f"{stack}_{store_id}"
+        insp = run_cmd(
+            f"docker service inspect --format '{{{{.Spec.Mode.Replicated.Replicas}}}}' {svc}",
+            check=False,
+        )
+        desired = insp.stdout.strip() if insp.returncode == 0 else "1"
+        if desired == "0":
+            run_cmd(f"docker service scale -d {svc}=1")
+        else:
+            run_cmd(f"docker service update --force -d {svc}")
+    else:
+        run_cmd(f"docker compose start {store_id}")
+
+
+def start_infra(env_vars: dict, mode: str, stack: str) -> str:
+    since_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if mode == "local":
+        run_cmd("docker compose down -v --remove-orphans", check=False)
+        infra_str = " ".join(INFRA_SERVICES)
+        run_cmd(f"docker compose up -d {infra_str}", env=env_vars)
+        if not wait_for_http(f"{OBSERVER_URL}/stats", timeout=45):
+            raise RuntimeError("Observer não respondeu")
+        for sid, url in STORE_URLS.items():
+            if not wait_for_http(f"{url}/store/status", timeout=45):
+                raise RuntimeError(f"{sid} não respondeu")
+        for i in range(1, 6):
+            if not wait_for_http(f"http://localhost:{8000 + i}/status", timeout=45):
+                raise RuntimeError(f"node{i} não respondeu")
+        return since_iso
+
+    # Modo Swarm Multi-AZ: reutiliza stack ativa com reset limpo e determinístico
+    ensure_clients_idle_swarm(stack, timeout=45.0)
+    for sid, url in STORE_URLS.items():
+        if get_json(f"{url}/store/status", timeout=1.0) is None:
+            restart_store(sid, mode, stack)
     for sid, url in STORE_URLS.items():
         if not wait_for_http(f"{url}/store/status", timeout=45):
-            raise RuntimeError(f"{sid} não respondeu")
+            raise RuntimeError(f"{sid} (Swarm) não respondeu")
+    if not wait_for_http(f"{OBSERVER_URL}/stats", timeout=30):
+        raise RuntimeError("Observer (Swarm) não respondeu")
     for i in range(1, 6):
-        if not wait_for_http(f"http://localhost:{8000 + i}/status", timeout=45):
-            raise RuntimeError(f"node{i} não respondeu")
+        if not wait_for_http(f"http://localhost:{8000 + i}/status", timeout=30):
+            raise RuntimeError(f"node{i} (Swarm) não respondeu")
+
+    clear_all_store_faults()
+    for sid, url in STORE_URLS.items():
+        code, resp = post_json(f"{url}/admin/fault", {"action": "reset"}, timeout=4.0)
+        if code != 200:
+            raise RuntimeError(f"Falha ao resetar {sid}: {code} {resp}")
+    for i in range(1, 6):
+        code, _ = post_json(f"http://localhost:{8000 + i}/reset", {}, timeout=3.0)
+        if code != 200:
+            raise RuntimeError(f"Falha ao resetar node{i}")
+    code_obs, _ = post_json(f"{OBSERVER_URL}/reset", {}, timeout=3.0)
+    if code_obs != 200:
+        raise RuntimeError("Falha ao resetar observer")
+
+    time.sleep(0.3)
+    wait_for_leader(timeout=25.0)
+    return since_iso
 
 
-def start_clients(env_vars: dict) -> None:
-    cli_str = " ".join(CLIENT_SERVICES)
-    run_cmd(f"docker compose up -d --no-deps {cli_str}", env=env_vars)
+def start_clients(env_vars: dict, mode: str, stack: str) -> None:
+    if mode == "local":
+        cli_str = " ".join(CLIENT_SERVICES)
+        run_cmd(f"docker compose up -d --no-deps {cli_str}", env=env_vars)
+        return
+
+    keys = [
+        "NUM_REQUESTS",
+        "CLIENT_MIN_SLEEP",
+        "CLIENT_MAX_SLEEP",
+        "RANDOM_SEED",
+        "CLIENT_TIMEOUT",
+        "CLIENT_MAX_RETRIES",
+        "STORE_WRITE_TIMEOUT",
+    ]
+    env_flags = " ".join(f"--env-add {k}={env_vars[k]}" for k in keys if k in env_vars)
+
+    def _launch_one(c_name: str):
+        run_cmd(f"docker service update --force -d {env_flags} {stack}_{c_name}")
+
+    with ThreadPoolExecutor(max_workers=len(CLIENT_SERVICES)) as pool:
+        list(pool.map(_launch_one, CLIENT_SERVICES))
 
 
-def save_selected_logs(scenario: str, rep_idx: int, verifier_report: dict) -> None:
+def cleanup_after_run(mode: str, stack: str) -> None:
+    if mode == "local":
+        run_cmd("docker compose down -v --remove-orphans", check=False)
+        return
+    try:
+        clear_all_store_faults()
+        for sid, url in STORE_URLS.items():
+            if get_json(f"{url}/store/status", timeout=0.8) is None:
+                restart_store(sid, mode, stack)
+                wait_for_http(f"{url}/store/status", timeout=35.0)
+        ensure_clients_idle_swarm(stack, timeout=20.0)
+    except Exception as e:
+        print(f"[WARN] Erro na limpeza Swarm pós-rodada: {e}", flush=True)
+
+
+def save_selected_logs(
+    scenario: str,
+    rep_idx: int,
+    verifier_report: dict,
+    mode: str,
+    stack: str,
+    logs_dir: str,
+    since_iso: str,
+) -> None:
     if rep_idx != 1:
         return
-    os.makedirs("results/logs", exist_ok=True)
-    res = run_cmd(
-        "docker compose logs --no-color --timestamps observer store1 store2 store3 node1",
-        check=False,
-    )
-    with open(f"results/logs/{scenario}.log", "w", encoding="utf-8") as f:
-        f.write(res.stdout)
-    with open(f"results/logs/{scenario}_verifier.json", "w", encoding="utf-8") as f:
+    os.makedirs(logs_dir, exist_ok=True)
+    if mode == "local":
+        res = run_cmd(
+            "docker compose logs --no-color --timestamps observer store1 store2 store3 node1",
+            check=False,
+        )
+        raw_log = res.stdout
+    else:
+        chunks = []
+        for svc in ("observer", "store1", "store2", "store3", "node1"):
+            res = run_cmd(
+                f"docker service logs --no-trunc --timestamps --since {since_iso} {stack}_{svc}",
+                check=False,
+            )
+            chunks.append(f"=== {stack}_{svc} ===\n{res.stdout}{res.stderr}\n")
+        raw_log = "\n".join(chunks)
+
+    with open(os.path.join(logs_dir, f"{scenario}.log"), "w", encoding="utf-8") as f:
+        f.write(raw_log)
+    with open(os.path.join(logs_dir, f"{scenario}_verifier.json"), "w", encoding="utf-8") as f:
         json.dump(verifier_report, f, indent=2, ensure_ascii=False)
 
 
-def run_fencing_validation(rep_idx: int, seed: int) -> dict:
+def _record_observer_write(
+    seq: int,
+    req_id: str,
+    client_id: str,
+    outcome: str,
+    latency_ms: float,
+    r_value=None,
+    fencing_token=None,
+):
+    payload = {
+        "event": "FINAL",
+        "client_id": client_id,
+        "request_id": req_id,
+        "seq": seq,
+        "outcome": outcome,
+        "attempts": 1,
+        "latency_ms": latency_ms,
+    }
+    if r_value is not None:
+        payload["r_value"] = r_value
+    if fencing_token is not None:
+        payload["fencing_token"] = fencing_token
+    post_json(f"{OBSERVER_URL}/audit/client", payload)
+
+
+def run_fencing_validation(rep_idx: int, seed: int, mode: str, stack: str, logs_dir: str) -> dict:
     env_vars = {
         "SYNC_ENABLED": "true",
         "SIMULATE_CS_SLEEP": "false",
         "RANDOM_SEED": str(seed),
     }
+    since_iso = ""
     try:
-        start_infra(env_vars)
+        since_iso = start_infra(env_vars, mode, stack)
         leader_id, term = wait_for_leader()
         t_start = time.monotonic()
 
@@ -233,24 +407,13 @@ def run_fencing_validation(rep_idx: int, seed: int) -> dict:
             code, resp = post_json(
                 f"{NODE1_URL}/client/request",
                 {"resource": "R", "request_id": req_id, "client_id": "f1seed"},
-                timeout=10.0,
+                timeout=12.0,
             )
             lat = round((time.monotonic() - t0) * 1000.0, 2)
             if code != 200:
                 raise RuntimeError(f"Escrita legítima {req_id} falhou: {code} {resp}")
-            post_json(
-                f"{OBSERVER_URL}/audit/client",
-                {
-                    "event": "FINAL",
-                    "client_id": "f1seed",
-                    "request_id": req_id,
-                    "seq": seq,
-                    "outcome": "COMMITTED",
-                    "attempts": 1,
-                    "latency_ms": lat,
-                    "r_value": resp.get("r_value"),
-                    "fencing_token": resp.get("fencing_token"),
-                },
+            _record_observer_write(
+                seq, req_id, "f1seed", "COMMITTED", lat, resp.get("r_value"), resp.get("fencing_token")
             )
 
         # Escrita atrasada simulada com token antigo (override_fencing_token=1 < max=3)
@@ -264,23 +427,12 @@ def run_fencing_validation(rep_idx: int, seed: int) -> dict:
                 "client_id": "f1stale",
                 "override_fencing_token": 1,
             },
-            timeout=10.0,
+            timeout=12.0,
         )
         lat_s = round((time.monotonic() - t0) * 1000.0, 2)
         if code_s != 409 or resp_s.get("status") != "STALE_FENCING_TOKEN":
             raise RuntimeError(f"Esperado 409 STALE_FENCING_TOKEN, obtido {code_s} {resp_s}")
-        post_json(
-            f"{OBSERVER_URL}/audit/client",
-            {
-                "event": "FINAL",
-                "client_id": "f1stale",
-                "request_id": stale_req,
-                "seq": 1,
-                "outcome": "STALE_FENCING_TOKEN",
-                "attempts": 1,
-                "latency_ms": lat_s,
-            },
-        )
+        _record_observer_write(1, stale_req, "f1stale", "STALE_FENCING_TOKEN", lat_s)
 
         # 1 escrita legítima posterior mostrando continuidade
         req4 = "f1seed-004"
@@ -288,34 +440,27 @@ def run_fencing_validation(rep_idx: int, seed: int) -> dict:
         code4, resp4 = post_json(
             f"{NODE1_URL}/client/request",
             {"resource": "R", "request_id": req4, "client_id": "f1seed"},
-            timeout=10.0,
+            timeout=12.0,
         )
         lat4 = round((time.monotonic() - t0) * 1000.0, 2)
         if code4 != 200:
             raise RuntimeError(f"Escrita pós-fencing falhou: {code4} {resp4}")
-        post_json(
-            f"{OBSERVER_URL}/audit/client",
-            {
-                "event": "FINAL",
-                "client_id": "f1seed",
-                "request_id": req4,
-                "seq": 4,
-                "outcome": "COMMITTED",
-                "attempts": 1,
-                "latency_ms": lat4,
-                "r_value": resp4.get("r_value"),
-            },
+        _record_observer_write(
+            4, req4, "f1seed", "COMMITTED", lat4, resp4.get("r_value"), resp4.get("fencing_token")
         )
 
         wall_time = round(time.monotonic() - t_start, 2)
         ver = tp3_verifier.collect_and_verify(
-            OBSERVER_URL, list(STORE_URLS.values()), wait_converge_s=4.0, require_convergence=True
+            OBSERVER_URL, list(STORE_URLS.values()), wait_converge_s=5.0, require_convergence=True
         )
-        save_selected_logs("f1_fencing_validation", rep_idx, ver)
+        if not ver["passed"] or ver["store_metrics"]["fencing_rejections"] < 1:
+            raise RuntimeError(f"f1_fencing_validation falhou verificação: {ver}")
+        save_selected_logs("f1_fencing_validation", rep_idx, ver, mode, stack, logs_dir, since_iso)
 
         return {
             "experiment": "f1_fencing_validation",
             "family": "F1",
+            "mode": mode,
             "repetition": rep_idx,
             "seed": seed,
             "num_requests": 5,
@@ -327,10 +472,136 @@ def run_fencing_validation(rep_idx: int, seed: int) -> dict:
             "initial_term": term,
             "final_leader": leader_id,
             "final_term": term,
+            "stale_read_observed": False,
+            "linearizable_blocked_no_quorum": False,
             "verifier": ver,
         }
     finally:
-        run_cmd("docker compose down -v --remove-orphans", check=False)
+        cleanup_after_run(mode, stack)
+
+
+def run_read_consistency_validation(
+    rep_idx: int, seed: int, mode: str, stack: str, logs_dir: str
+) -> dict:
+    env_vars = {
+        "SYNC_ENABLED": "true",
+        "SIMULATE_CS_SLEEP": "false",
+        "RANDOM_SEED": str(seed),
+    }
+    since_iso = ""
+    stale_read_observed = False
+    linearizable_blocked_follower = False
+    try:
+        since_iso = start_infra(env_vars, mode, stack)
+        leader_id, term = wait_for_leader()
+        followers = get_followers(exclude={leader_id})
+        if len(followers) < 2:
+            raise RuntimeError(f"Esperados 2 followers ativos, encontrados {followers}")
+        f1, f2 = followers[0], followers[1]
+        t_start = time.monotonic()
+
+        # 5 escritas iniciais sincronizadas entre todas as réplicas
+        for seq in range(1, 6):
+            req_id = f"rc-{seq:03d}"
+            t0 = time.monotonic()
+            code, resp = post_json(
+                f"{NODE1_URL}/client/request",
+                {"resource": "R", "request_id": req_id, "client_id": "rc"},
+                timeout=12.0,
+            )
+            lat = round((time.monotonic() - t0) * 1000.0, 2)
+            if code != 200:
+                raise RuntimeError(f"Escrita inicial {req_id} falhou: {code} {resp}")
+            _record_observer_write(seq, req_id, "rc", "COMMITTED", lat, resp.get("r_value"))
+
+        wait_store_up_and_caught_up(f1, leader_id, min_term=term)
+
+        # Verifica ReadIndex no líder vs 307/stale no seguidor antes da partição
+        c_lin, d_lin = get_json_status(f"{STORE_URLS[leader_id]}/store/read?mode=linearizable", timeout=3.0)
+        if c_lin != 200 or d_lin.get("counter") != 5 or d_lin.get("acks", 0) < 2:
+            raise RuntimeError(f"ReadIndex inválido no líder: {c_lin} {d_lin}")
+
+        c_fol, d_fol = get_json_status(f"{STORE_URLS[f1]}/store/read?mode=linearizable", timeout=3.0)
+        if c_fol != 307 or d_fol.get("status") != "NOT_LEADER":
+            raise RuntimeError(f"Seguidor deveria retornar 307 para linearizable: {c_fol} {d_fol}")
+        linearizable_blocked_follower = True
+
+        # Isola f1 em partição minoritária ({f1} | {leader_id, f2}) e realiza +3 escritas na maioria
+        post_json(
+            f"{STORE_URLS[f1]}/admin/fault",
+            {"action": "set_omission", "drop_peers": [leader_id, f2], "drop_rate": 0.0},
+        )
+        post_json(
+            f"{STORE_URLS[leader_id]}/admin/fault",
+            {"action": "set_omission", "drop_peers": [f1], "drop_rate": 0.0},
+        )
+        post_json(
+            f"{STORE_URLS[f2]}/admin/fault",
+            {"action": "set_omission", "drop_peers": [f1], "drop_rate": 0.0},
+        )
+
+        for seq in range(6, 9):
+            req_id = f"rc-{seq:03d}"
+            t0 = time.monotonic()
+            code, resp = post_json(
+                f"{NODE1_URL}/client/request",
+                {"resource": "R", "request_id": req_id, "client_id": "rc"},
+                timeout=12.0,
+            )
+            lat = round((time.monotonic() - t0) * 1000.0, 2)
+            if code != 200:
+                raise RuntimeError(f"Escrita pós-isolamento {req_id} falhou: {code} {resp}")
+            _record_observer_write(seq, req_id, "rc", "COMMITTED", lat, resp.get("r_value"))
+
+        # Valida leitura local defasada (stale) em f1 vs ReadIndex atualizado (R=8) no líder
+        c_stale, d_stale = get_json_status(f"{STORE_URLS[f1]}/store/read?mode=local", timeout=2.0)
+        c_fresh, d_fresh = get_json_status(f"{STORE_URLS[leader_id]}/store/read?mode=linearizable", timeout=3.0)
+        if c_stale != 200 or d_stale.get("counter") != 5 or not d_stale.get("may_be_stale"):
+            raise RuntimeError(f"Leitura stale esperada em {f1} (=5): {c_stale} {d_stale}")
+        if c_fresh != 200 or d_fresh.get("counter") != 8:
+            raise RuntimeError(f"Leitura linearizable esperada (=8) no líder: {c_fresh} {d_fresh}")
+        stale_read_observed = True
+
+        # Cura partição e mede catch-up de f1 até convergir para R=8
+        t_heal = time.monotonic()
+        clear_all_store_faults()
+        t_up = wait_store_up_and_caught_up(f1, None)
+        catchup_ms = round((t_up - t_heal) * 1000.0, 2)
+        final_leader, final_term = wait_for_leader()
+
+        c_after, d_after = get_json_status(f"{STORE_URLS[f1]}/store/read?mode=local", timeout=2.0)
+        if c_after != 200 or d_after.get("counter") != 8:
+            raise RuntimeError(f"Leitura local pós-reconciliação em {f1} != 8: {d_after}")
+
+        wall_time = round(time.monotonic() - t_start, 2)
+        ver = tp3_verifier.collect_and_verify(
+            OBSERVER_URL, list(STORE_URLS.values()), wait_converge_s=5.0, require_convergence=True
+        )
+        if not ver["passed"] or not ver["replicas_converged"] or ver["r_counter"] != 8:
+            raise RuntimeError(f"f2_read_consistency_validation falhou verificação: {ver}")
+        save_selected_logs("f2_read_consistency_validation", rep_idx, ver, mode, stack, logs_dir, since_iso)
+
+        return {
+            "experiment": "f2_read_consistency_validation",
+            "family": "F2",
+            "mode": mode,
+            "repetition": rep_idx,
+            "seed": seed,
+            "num_requests": 8,
+            "wall_time_s": wall_time,
+            "downtime_ms": 0.0,
+            "recovery_time_ms": 0.0,
+            "reintegration_catchup_ms": catchup_ms,
+            "initial_leader": leader_id,
+            "initial_term": term,
+            "final_leader": final_leader,
+            "final_term": final_term,
+            "stale_read_observed": stale_read_observed,
+            "linearizable_blocked_no_quorum": linearizable_blocked_follower,
+            "verifier": ver,
+        }
+    finally:
+        cleanup_after_run(mode, stack)
 
 
 def run_single_experiment(
@@ -339,10 +610,15 @@ def run_single_experiment(
     num_requests: int,
     client_min: float,
     client_max: float,
+    mode: str,
+    stack: str,
+    logs_dir: str,
 ) -> dict:
     seed = 42 + rep_idx * 10
     if scenario == "f1_fencing_validation":
-        return run_fencing_validation(rep_idx, seed)
+        return run_fencing_validation(rep_idx, seed, mode, stack, logs_dir)
+    if scenario == "f2_read_consistency_validation":
+        return run_read_consistency_validation(rep_idx, seed, mode, stack, logs_dir)
 
     expected_total = 5 * num_requests
     env_vars = {
@@ -358,7 +634,7 @@ def run_single_experiment(
     }
 
     print("\n" + "=" * 84, flush=True)
-    print(f"CENÁRIO: {scenario} | REP: {rep_idx} | SEED: {seed} | REQS: {expected_total}", flush=True)
+    print(f"CENÁRIO: {scenario} | MODE: {mode} | REP: {rep_idx} | SEED: {seed} | REQS: {expected_total}", flush=True)
     print("=" * 84, flush=True)
 
     downtime_ms = 0.0
@@ -366,16 +642,18 @@ def run_single_experiment(
     reintegration_catchup_ms = 0.0
     final_leader = None
     final_term = 0
+    linearizable_blocked_no_quorum = False
+    since_iso = ""
 
     try:
-        start_infra(env_vars)
+        since_iso = start_infra(env_vars, mode, stack)
         init_leader, init_term = wait_for_leader()
         print(f"[*] Líder inicial: {init_leader} (term={init_term})", flush=True)
 
         wall_start = time.monotonic()
 
         if scenario == "baseline_no_fault":
-            start_clients(env_vars)
+            start_clients(env_vars, mode, stack)
             wait_clients_finished(expected_total)
             final_leader, final_term = wait_for_leader()
 
@@ -385,15 +663,19 @@ def run_single_experiment(
             print(f"[*] F2 M1 (Follower Idle): derrubando {target} antes da carga...", flush=True)
             post_json(f"{STORE_URLS[target]}/admin/fault", {"action": "crash"})
             wait_store_down(target)
-            # Sem impacto de indisponibilidade no líder
+
+            # Comprova empiricamente disponibilidade linearizable intacta no líder com 2/3 vivos
+            code_lin, _ = get_json_status(f"{STORE_URLS[init_leader]}/store/read?mode=linearizable", timeout=2.5)
+            if code_lin != 200:
+                raise RuntimeError(f"Esperado ReadIndex 200 após queda de seguidor, obtido {code_lin}")
             downtime_ms = 0.0
             recovery_time_ms = 0.0
 
-            start_clients(env_vars)
+            start_clients(env_vars, mode, stack)
             wait_min_committed(max(5, expected_total // 2))
             print(f"[*] Reintegrando {target}...", flush=True)
             t_reint = time.monotonic()
-            run_cmd(f"docker compose start {target}")
+            restart_store(target, mode, stack)
             t_up = wait_store_up_and_caught_up(target, init_leader)
             reintegration_catchup_ms = round((t_up - t_reint) * 1000.0, 2)
             wait_clients_finished(expected_total)
@@ -404,19 +686,17 @@ def run_single_experiment(
             t_crash = time.monotonic()
             post_json(f"{STORE_URLS[init_leader]}/admin/fault", {"action": "crash"})
             wait_store_down(init_leader)
-            new_leader, new_term = wait_for_leader(
-                min_term=init_term + 1, exclude={init_leader}
-            )
+            new_leader, new_term = wait_for_leader(min_term=init_term + 1, exclude={init_leader})
             t_elected = time.monotonic()
             downtime_ms = round((t_elected - t_crash) * 1000.0, 2)
             recovery_time_ms = downtime_ms
             print(f"[*] Novo líder {new_leader} (term={new_term}) em {recovery_time_ms}ms", flush=True)
 
-            start_clients(env_vars)
+            start_clients(env_vars, mode, stack)
             wait_min_committed(max(5, expected_total // 2))
             print(f"[*] Reintegrando antigo líder {init_leader}...", flush=True)
             t_reint = time.monotonic()
-            run_cmd(f"docker compose start {init_leader}")
+            restart_store(init_leader, mode, stack)
             t_up = wait_store_up_and_caught_up(init_leader, new_leader)
             reintegration_catchup_ms = round((t_up - t_reint) * 1000.0, 2)
             wait_clients_finished(expected_total)
@@ -457,7 +737,7 @@ def run_single_experiment(
                 },
             }[scenario]
 
-            start_clients(env_vars)
+            start_clients(env_vars, mode, stack)
             wait_min_committed(5)
             cur_leader, cur_term = wait_for_leader()
             print(f"[*] Armando hook {hook_cfg} em {cur_leader} (term={cur_term})...", flush=True)
@@ -466,19 +746,16 @@ def run_single_experiment(
                 raise RuntimeError(f"Falha ao armar hook: {code_h} {resp_h}")
 
             t_down = wait_store_down(cur_leader, timeout=30.0)
-            new_leader, new_term = wait_for_leader(
-                min_term=cur_term + 1, exclude={cur_leader}
-            )
+            new_leader, new_term = wait_for_leader(min_term=cur_term + 1, exclude={cur_leader})
             t_elected = time.monotonic()
             downtime_ms = round((t_elected - t_down) * 1000.0, 2)
             recovery_time_ms = downtime_ms
             print(f"[*] Hook disparou! Novo líder {new_leader} (term={new_term}) em {recovery_time_ms}ms", flush=True)
 
-            # Deixa o novo líder processar alguns pedidos antes de reintegrar o antigo
             wait_min_committed(min(expected_total - 5, 18))
             print(f"[*] Reintegrando antigo líder {cur_leader}...", flush=True)
             t_reint = time.monotonic()
-            run_cmd(f"docker compose start {cur_leader}")
+            restart_store(cur_leader, mode, stack)
             t_up = wait_store_up_and_caught_up(cur_leader, new_leader)
             reintegration_catchup_ms = round((t_up - t_reint) * 1000.0, 2)
 
@@ -486,41 +763,91 @@ def run_single_experiment(
             final_leader, final_term = wait_for_leader()
 
         elif scenario == "f2_quorum_loss":
-            start_clients(env_vars)
+            start_clients(env_vars, mode, stack)
             wait_min_committed(10)
             cur_leader, cur_term = wait_for_leader()
             followers = get_followers(exclude={cur_leader})
             victim_follower = followers[0]
+            survivor = [s for s in STORE_URLS if s not in (victim_follower, cur_leader)][0]
 
-            print(
-                f"[*] Perda de quórum: derrubando {victim_follower} e líder {cur_leader}...",
-                flush=True,
-            )
+            print(f"[*] Perda de quórum: derrubando {victim_follower} e líder {cur_leader}...", flush=True)
             t_loss = time.monotonic()
             post_json(f"{STORE_URLS[victim_follower]}/admin/fault", {"action": "crash"})
             post_json(f"{STORE_URLS[cur_leader]}/admin/fault", {"action": "crash"})
             wait_store_down(victim_follower)
             wait_store_down(cur_leader)
 
-            # Mantém cluster sem maioria por 5.0s observando bloqueio seguro
-            # (superior a STORE_COMMIT_TIMEOUT_S=4.0s para forçar UNKNOWN nos clientes)
             time.sleep(5.0)
-            # Confirma que não há líder eleito com apenas 1/3 vivo
             if get_cluster_leaders(exclude={victim_follower, cur_leader}):
                 raise RuntimeError("Violação: houve líder eleito sem quórum!")
 
+            # Valida bloqueio linearizável e leitura local no sobrevivente 1/3
+            c_surv_lin, _ = get_json_status(f"{STORE_URLS[survivor]}/store/read?mode=linearizable", timeout=2.0)
+            c_surv_loc, d_surv_loc = get_json_status(f"{STORE_URLS[survivor]}/store/read?mode=local", timeout=2.0)
+            if c_surv_lin == 200 or c_surv_loc != 200 or not (d_surv_loc or {}).get("may_be_stale"):
+                raise RuntimeError(f"Comportamento inesperado 1/3 vivo: lin={c_surv_lin}, loc={c_surv_loc} {d_surv_loc}")
+            linearizable_blocked_no_quorum = True
+
             print(f"[*] Restaurando quórum via {victim_follower}...", flush=True)
             t_reint = time.monotonic()
-            run_cmd(f"docker compose start {victim_follower}")
+            restart_store(victim_follower, mode, stack)
             new_leader, new_term = wait_for_leader(min_term=cur_term + 1)
             t_restored = time.monotonic()
             downtime_ms = round((t_restored - t_loss) * 1000.0, 2)
             recovery_time_ms = round((t_restored - t_reint) * 1000.0, 2)
 
             print(f"[*] Reintegrando 3ª réplica ({cur_leader})...", flush=True)
-            run_cmd(f"docker compose start {cur_leader}")
+            t_reint_3rd = time.monotonic()
+            restart_store(cur_leader, mode, stack)
             t_up = wait_store_up_and_caught_up(cur_leader, new_leader)
-            reintegration_catchup_ms = round((t_up - t_reint) * 1000.0, 2)
+            reintegration_catchup_ms = round((t_up - t_reint_3rd) * 1000.0, 2)
+
+            wait_clients_finished(expected_total)
+            final_leader, final_term = wait_for_leader()
+
+        elif scenario == "f2_omission_partition":
+            start_clients(env_vars, mode, stack)
+            wait_min_committed(8)
+            cur_leader, cur_term = wait_for_leader()
+            followers = get_followers(exclude={cur_leader})
+            if len(followers) < 2:
+                raise RuntimeError(f"Esperados 2 followers ativos, encontrados {followers}")
+
+            print(f"[*] Partição por omissão simétrica: isolando {cur_leader} de {followers}...", flush=True)
+            t_part = time.monotonic()
+            post_json(
+                f"{STORE_URLS[cur_leader]}/admin/fault",
+                {"action": "set_omission", "drop_peers": followers, "drop_rate": 0.0},
+            )
+            for f in followers:
+                post_json(
+                    f"{STORE_URLS[f]}/admin/fault",
+                    {"action": "set_omission", "drop_peers": [cur_leader], "drop_rate": 0.0},
+                )
+
+            new_leader, new_term = wait_for_leader(min_term=cur_term + 1, exclude={cur_leader})
+            t_elected = time.monotonic()
+            downtime_ms = round((t_elected - t_part) * 1000.0, 2)
+            recovery_time_ms = downtime_ms
+            print(f"[*] Maioria elegeu {new_leader} (term={new_term}) em {recovery_time_ms}ms", flush=True)
+
+            # Líder isolado deve rejeitar ReadIndex (503) sem causar split-brain
+            c_part_lin, d_part_lin = get_json_status(
+                f"{STORE_URLS[cur_leader]}/store/read?mode=linearizable", timeout=2.5
+            )
+            if c_part_lin not in (307, 503):
+                raise RuntimeError(f"Esperado bloqueio ReadIndex no líder isolado, obtido {c_part_lin} {d_part_lin}")
+            linearizable_blocked_no_quorum = True
+
+            # Deixa maioria continuar progredindo enquanto partição está ativa
+            wait_min_committed(min(expected_total - 5, 25))
+
+            print(f"[*] Curando partição/omissão de {cur_leader}...", flush=True)
+            t_heal = time.monotonic()
+            clear_all_store_faults()
+            active_leader, active_term = wait_for_leader(min_term=new_term)
+            t_up = wait_store_up_and_caught_up(cur_leader, active_leader, min_term=active_term)
+            reintegration_catchup_ms = round((t_up - t_heal) * 1000.0, 2)
 
             wait_clients_finished(expected_total)
             final_leader, final_term = wait_for_leader()
@@ -532,14 +859,17 @@ def run_single_experiment(
         ver = tp3_verifier.collect_and_verify(
             OBSERVER_URL,
             list(STORE_URLS.values()),
-            wait_converge_s=5.0,
+            wait_converge_s=6.0,
             require_convergence=True,
         )
-        save_selected_logs(scenario, rep_idx, ver)
+        if not ver["passed"]:
+            raise RuntimeError(f"Verificador reprovou cenário {scenario} rep={rep_idx}: {ver}")
+        save_selected_logs(scenario, rep_idx, ver, mode, stack, logs_dir, since_iso)
 
         res = {
             "experiment": scenario,
             "family": "F2",
+            "mode": mode,
             "repetition": rep_idx,
             "seed": seed,
             "num_requests": expected_total,
@@ -551,6 +881,8 @@ def run_single_experiment(
             "initial_term": init_term,
             "final_leader": final_leader,
             "final_term": final_term,
+            "stale_read_observed": False,
+            "linearizable_blocked_no_quorum": linearizable_blocked_no_quorum,
             "verifier": ver,
         }
         cc = ver["classification_counts"]
@@ -567,7 +899,7 @@ def run_single_experiment(
         return res
 
     finally:
-        run_cmd("docker compose down -v --remove-orphans", check=False)
+        cleanup_after_run(mode, stack)
 
 
 def export_results(all_results: list[dict], json_path: str, csv_path: str) -> None:
@@ -582,6 +914,7 @@ def export_results(all_results: list[dict], json_path: str, csv_path: str) -> No
     fields = [
         "experiment",
         "family",
+        "mode",
         "repetition",
         "seed",
         "num_requests",
@@ -606,6 +939,8 @@ def export_results(all_results: list[dict], json_path: str, csv_path: str) -> No
         "dedup_hits",
         "fencing_rejections",
         "log_conflicts_resolved",
+        "stale_read_observed",
+        "linearizable_blocked_no_quorum",
         "passed",
     ]
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -621,6 +956,7 @@ def export_results(all_results: list[dict], json_path: str, csv_path: str) -> No
                 {
                     "experiment": r["experiment"],
                     "family": r["family"],
+                    "mode": r.get("mode", "local"),
                     "repetition": r["repetition"],
                     "seed": r["seed"],
                     "num_requests": r["num_requests"],
@@ -645,6 +981,8 @@ def export_results(all_results: list[dict], json_path: str, csv_path: str) -> No
                     "dedup_hits": sm["dedup_hits"],
                     "fencing_rejections": sm["fencing_rejections"],
                     "log_conflicts_resolved": sm["log_conflicts_resolved"],
+                    "stale_read_observed": r.get("stale_read_observed", False),
+                    "linearizable_blocked_no_quorum": r.get("linearizable_blocked_no_quorum", False),
                     "passed": ver["passed"],
                 }
             )
@@ -660,13 +998,17 @@ ALL_SCENARIOS = [
     "f2_m3_replication_conflict",
     "f2_m3_replication_partial",
     "f2_quorum_loss",
+    "f2_omission_partition",
+    "f2_read_consistency_validation",
     "f1_fencing_validation",
 ]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Automação de experimentos TP3 (Raft Store + Sync)")
-    parser.add_argument("--mode", choices=["local"], default="local")
+    parser.add_argument("--mode", choices=["local", "swarm"], default="local")
+    parser.add_argument("--stack", default="tp3")
+    parser.add_argument("--logs-dir", default="results/logs")
     parser.add_argument(
         "--scenarios",
         nargs="+",
@@ -685,14 +1027,16 @@ def main():
     results = []
 
     for sc in scenarios:
-        reps = 1 if sc == "f1_fencing_validation" else args.repetitions
-        for rep_idx in range(1, reps + 1):
+        for rep_idx in range(1, args.repetitions + 1):
             res = run_single_experiment(
                 scenario=sc,
                 rep_idx=rep_idx,
                 num_requests=args.requests,
                 client_min=args.client_min,
                 client_max=args.client_max,
+                mode=args.mode,
+                stack=args.stack,
+                logs_dir=args.logs_dir,
             )
             results.append(res)
             export_results(results, args.json_out, args.csv_out)

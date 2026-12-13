@@ -53,7 +53,7 @@ flowchart LR
 2. **Cluster Store (`store.py` — Raft):** garante **durabilidade, replicação por consenso de maioria e deduplicação atômica** do recurso $R$ (um contador inteiro `counter` acompanhado de um histórico completo `history` identificando cada `request_id`, `client_id`, `sync_node`, `fencing_token`, `term` e `log_index`), tolerando até $\lfloor (N-1)/2 \rfloor$ falhas por queda ou omissão.
 
 ### Localização do Líder pelo Cliente/Sync
-Cada nó do Sync recebe `STORE_PEERS` (lista de endpoints do Store) e um `STORE_PREFERRED_URL` distribuído entre `store1`, `store2` e `store3` (além de herdar `store_leader_hint` na transferência do token). Ao enviar `POST /store/write` a um seguidor Raft, o seguidor responde **HTTP `307 Temporary Redirect`** contendo `{"status": "NOT_LEADER", "leader_id": ..., "leader_url": ...}`. O nó Sync atualiza seu cache `store_leader_hint` e redireciona imediatamente ao líder. Caso o endpoint contactado esteja inacessível (ex.: queda do líder anterior), o nó Sync aplica um *cooldown* local (`4.0s`) ao endpoint caído e consulta os demais membros do Store até localizar o novo líder eleito.
+Cada nó do Sync recebe `STORE_PEERS` (lista de endpoints do Store) e um `STORE_PREFERRED_URL` distribuído entre `store1`, `store2` e `store3` (além de herdar `store_leader_hint` na transferência do token). Ao enviar `POST /store/write` a um seguidor Raft, o seguidor responde **HTTP `307 Temporary Redirect`** contendo `{"status": "NOT_LEADER", "leader_id": ..., "leader_url": ...}`. O nó Sync atualiza seu cache `store_leader_hint` e redireciona imediatamente ao líder. Caso o endpoint contactado esteja inacessível ou retorne HTTP 503 (ex.: queda do líder anterior ou líder antigo isolado em partição minoritária), o nó Sync aplica um *cooldown* local (`4.0s`) ao endpoint afetado e consulta os demais membros do Store até localizar o novo líder eleito.
 
 ---
 
@@ -144,15 +144,18 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ├── client.py                       # Gerador de carga com preservação de request_id, retries, p50/p95 e auditoria
 ├── observer.py                     # Verificador passivo de exclusão mútua (BEGIN/END) e consolidador /audit/report
 ├── verifier.py                     # Verificador oficial das 4 classes, perdas confirmadas e convergência de réplicas
-├── collect_metrics_tp3.py          # Orquestrador de benchmarks (9 cenários × 3 repetições, logs e CSV/JSON)
+├── collect_metrics_tp3.py          # Orquestrador de benchmarks Local e Azure Swarm Multi-AZ (11 cenários × 3 reps)
 ├── tests/test_raft.py              # Suíte de testes unitários e de integração local Raft + Verificador
 ├── dashboard/                      # Dashboard Web em tempo real (Sync Naimi–Tréhel + Store Raft + Controles F2/F1)
 ├── results/
-│   ├── generate_charts_tp3.py      # Script gerador dos 4 gráficos científicos em 300 DPI
-│   ├── metrics_tp3_local.csv       # Tabela CSV consolidada das 25 rodadas experimentais
-│   ├── metrics_tp3_local.json      # Base JSON completa com detalhamento por réplica e verificador
-│   ├── logs/                       # Logs selecionados e relatórios do verificador por cenário
-│   └── charts/                     # Gráficos PNG de análise (latência, recuperação, dedup, classificação)
+│   ├── generate_charts_tp3.py      # Script gerador dos 5 gráficos científicos em 300 DPI
+│   ├── metrics_tp3_azure.csv       # Tabela CSV consolidada das 33 rodadas Multi-AZ na Azure
+│   ├── metrics_tp3_azure.json      # Base JSON completa das 33 rodadas Multi-AZ na Azure
+│   ├── metrics_tp3_local.csv       # Tabela CSV de referência single-host (25 rodadas Docker Compose)
+│   ├── metrics_tp3_local.json      # Base JSON de referência single-host (Docker Compose)
+│   ├── logs_azure/                 # Logs selecionados e relatórios do verificador na Azure Multi-AZ
+│   ├── logs/                       # Logs selecionados e relatórios do verificador em execução local
+│   └── charts/                     # Gráficos PNG de análise (latência, recuperação, dedup, verificador, local vs nuvem)
 ├── Dockerfile                      # Imagem unificada dos serviços de aplicação (store, node, client, observer)
 ├── docker-compose.yml              # Orquestração base: 3 Stores Raft + 5 Nós Sync + 5 Clientes + Observer
 ├── docker-compose.five-stores.yml  # Overlay opcional para 5 réplicas Raft no Cluster Store (tolera 2 falhas)
@@ -243,59 +246,77 @@ Em vez de um único plano de controle isolado, a implantação em nuvem do TP3 u
 
 ### 6.5. Reproduzir Todos os Experimentos e Gráficos do TP3
 ```bash
+# Bateria completa distribuída na nuvem (via SSH na vm1 do Docker Swarm Multi-AZ — 33 execuções):
+python3 collect_metrics_tp3.py --mode swarm --stack tp3 --repetitions 3 --requests 10 \
+  --json-out results/metrics_tp3_azure.json --csv-out results/metrics_tp3_azure.csv \
+  --logs-dir results/logs_azure
+
+# Bateria local equivalente em Docker Compose:
 python3 collect_metrics_tp3.py --mode local --repetitions 3 --requests 10
+
+# Regenerar os 5 gráficos comparativos em 300 DPI:
 python3 results/generate_charts_tp3.py
 ```
 
 ---
 
-## 7. Resultados Experimentais e Análise (25 Rodadas Reais)
+## 7. Resultados Experimentais e Análise (33 Rodadas Reais na Azure Multi-AZ)
 
-Todos os cenários F2 foram executados com **3 repetições independentes** (`seeds = 52, 62, 72`), 5 clientes × 10 pedidos (**50 pedidos por rodada**, intervalo `0.15–0.50 s`), mais a validação explícita de *fencing* F1 (`f1_fencing_validation`, 5 pedidos). Os arquivos completos estão em [metrics_tp3_local.csv](results/metrics_tp3_local.csv), [metrics_tp3_local.json](results/metrics_tp3_local.json) e [results/logs/](results/logs/).
+Todos os **11 cenários** foram executados com **3 repetições independentes** (`seeds = 52, 62, 72`) diretamente sobre o cluster **Microsoft Azure Docker Swarm Multi-AZ** (`chilecentral`, Zonas 1/2/3 — 50 pedidos por rodada nos cenários de carga concorrente, 8 pedidos na validação de leitura linearizável vs. local e 5 pedidos na validação de *fencing* F1), totalizando **33 rodadas reais** e **1.386 operações legítimas confirmadas**. Os artefatos completos estão em [metrics_tp3_azure.csv](results/metrics_tp3_azure.csv), [metrics_tp3_azure.json](results/metrics_tp3_azure.json) e [results/logs_azure/](results/logs_azure/), preservando também a base single-host anterior para comparação direta em [metrics_tp3_local.csv](results/metrics_tp3_local.csv).
 
-### 7.1. Resumo Consolidado por Cenário (Médias das Repetições)
+### 7.1. Resumo Consolidado por Cenário — Azure Multi-AZ (Médias das 3 Repetições)
 
 | Cenário | Família | Reps | $R$ Final | Aplicado 1x | Duplicado (>1x) | Perdas Conf. | Violações Mutex | Convergência | Downtime Médio (ms) | Recup. Líder (ms) | Catch-up (ms) | p50 (ms) | p95 (ms) | Retries (Total) | Dedup Hits (Total) | Conflitos Log (Total) | Fencing Rej. (Total) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `baseline_no_fault` | Ref | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 0.00 | 14.72 | 56.38 | 0 | 0 | 0 | 0 |
-| `f2_m1_follower_idle` | F2 M1 | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 1709.19 | 16.46 | 1321.20 | 0 | 0 | 0 | 0 |
-| `f2_m1_leader_idle` | F2 M1 | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 817.20 | 817.20 | 1571.52 | 18.95 | 1298.24 | 0 | 0 | 0 | 0 |
-| `f2_m2_before_append` | F2 M2a | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 523.37 | 523.37 | 1535.37 | 17.54 | 3885.39 | 4 | 0 | 0 | 0 |
-| `f2_m2_before_reply` | F2 M2b | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 699.27 | 699.27 | 1892.02 | 14.27 | 3315.13 | 3 | **3** | 0 | 0 |
-| `f2_m3_replication_conflict` | F2 M3a | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 624.57 | 624.57 | 2339.90 | 14.32 | 3398.96 | 3 | 2 | **2** | 0 |
-| `f2_m3_replication_partial` | F2 M3b | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 664.36 | 664.36 | 2396.13 | 13.94 | 3494.16 | 3 | **4** | 0 | 0 |
-| `f2_quorum_loss` | F2 Q | 3 | 50.0 | 50 | **0** | **0** | **0** | **100%** | 6259.16 | 1169.69 | 3422.07 | 13.45 | 7064.04 | 4 | 0 | 0 | 0 |
-| `f1_fencing_validation` | F1 | 1 | 4.0 | 4 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 0.00 | 9.79 | 17.77 | 0 | 0 | 0 | **1** |
+| `baseline_no_fault` | Ref | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 0.00 | 35.14 | 118.26 | 0 | 0 | 0 | 0 |
+| `f2_m1_follower_idle` | F2 M1 | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 2993.59 | 40.52 | 393.73 | 0 | 0 | 0 | 0 |
+| `f2_m1_leader_idle` | F2 M1 | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 748.73 | 748.73 | 3011.27 | 37.27 | 232.38 | 0 | 0 | 0 | 0 |
+| `f2_m2_before_append` | F2 M2a | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 592.14 | 592.14 | 2731.53 | 42.75 | 1499.37 | 3 | 0 | 0 | 0 |
+| `f2_m2_before_reply` | F2 M2b | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 599.48 | 599.48 | 3141.74 | 47.38 | 1765.80 | 5 | **3** | 0 | 0 |
+| `f2_m3_replication_conflict` | F2 M3a | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 441.79 | 441.79 | 2857.46 | 41.55 | 1573.72 | 5 | 0 | **3** | 0 |
+| `f2_m3_replication_partial` | F2 M3b | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 667.54 | 667.54 | 3082.16 | 45.52 | 603.65 | 3 | **3** | 0 | 0 |
+| `f2_quorum_loss` | F2 Q | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 7457.73 | 2360.78 | 3190.67 | 43.91 | 7251.51 | 5 | 0 | 0 | 0 |
+| `f2_omission_partition` | F2 Omissão | 3 | 50.0 | 150 | **0** | **0** | **0** | **100%** | 715.97 | 715.97 | 2093.49 | 38.95 | 10650.10 | 16 | 0 | **16** | 0 |
+| `f2_read_consistency_validation` | F2 Leitura | 3 | 8.0 | 24 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 497.44 | 21.98 | 25.71 | 0 | 0 | 0 | 0 |
+| `f1_fencing_validation` | F1 | 3 | 4.0 | 12 | **0** | **0** | **0** | **100%** | 0.00 | 0.00 | 0.00 | 22.70 | 24.86 | 0 | 0 | 0 | **3** |
 
-### 7.2. Tabela Completa das 25 Execuções (`metrics_tp3_local.csv`)
+### 7.2. Tabela Completa das 33 Execuções (`metrics_tp3_azure.csv`)
 
 | Cenário | Rep | Seed | Term (Ini→Fim) | $R$ | 1x / Dup / Lost | Overlap | Conv. | Downtime (ms) | Recup. (ms) | Catch-up (ms) | p50 (ms) | p95 (ms) | Retries | Dedup | Confl. | Fence |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `baseline_no_fault` | 1 | 52 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 14.36 | 60.48 | 0 | 0 | 0 | 0 |
-| `baseline_no_fault` | 2 | 62 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 15.96 | 55.96 | 0 | 0 | 0 | 0 |
-| `baseline_no_fault` | 3 | 72 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 13.85 | 52.71 | 0 | 0 | 0 | 0 |
-| `f2_m1_follower_idle` | 1 | 52 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 1200.49 | 14.71 | 2007.87 | 0 | 0 | 0 | 0 |
-| `f2_m1_follower_idle` | 2 | 62 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 1469.41 | 17.39 | 1903.70 | 0 | 0 | 0 | 0 |
-| `f2_m1_follower_idle` | 3 | 72 | 1 → 5 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 2457.68 | 17.27 | 52.02 | 0 | 0 | 0 | 0 |
-| `f2_m1_leader_idle` | 1 | 52 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 920.26 | 920.26 | 2479.77 | 22.81 | 62.93 | 0 | 0 | 0 | 0 |
-| `f2_m1_leader_idle` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 609.72 | 609.72 | 1581.13 | 18.87 | 2483.88 | 0 | 0 | 0 | 0 |
-| `f2_m1_leader_idle` | 3 | 72 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 921.63 | 921.63 | 653.66 | 15.18 | 1347.91 | 0 | 0 | 0 | 0 |
-| `f2_m2_before_append` | 1 | 52 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 523.09 | 523.09 | 2255.94 | 13.66 | 3350.62 | 1 | 0 | 0 | 0 |
-| `f2_m2_before_append` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 625.33 | 625.33 | 1787.86 | 23.66 | 3428.49 | 1 | 0 | 0 | 0 |
-| `f2_m2_before_append` | 3 | 72 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 421.69 | 421.69 | 562.31 | 15.30 | 4877.05 | 2 | 0 | 0 | 0 |
-| `f2_m2_before_reply` | 1 | 52 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 626.91 | 626.91 | 1997.86 | 14.22 | 3362.20 | 1 | 1 | 0 | 0 |
-| `f2_m2_before_reply` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 735.72 | 735.72 | 1799.25 | 13.90 | 3372.13 | 1 | 1 | 0 | 0 |
-| `f2_m2_before_reply` | 3 | 72 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 735.19 | 735.19 | 1878.94 | 14.70 | 3211.06 | 1 | 1 | 0 | 0 |
-| `f2_m3_replication_conflict` | 1 | 52 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 625.81 | 625.81 | 2261.11 | 16.23 | 3382.47 | 1 | 1 | 1 | 0 |
-| `f2_m3_replication_conflict` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 623.79 | 623.79 | 2376.74 | 13.43 | 3411.57 | 1 | 0 | 1 | 0 |
-| `f2_m3_replication_conflict` | 3 | 72 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 624.12 | 624.12 | 2381.85 | 13.29 | 3402.83 | 1 | 1 | 0 | 0 |
-| `f2_m3_replication_partial` | 1 | 52 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 627.23 | 627.23 | 2160.69 | 13.87 | 3492.29 | 1 | 2 | 0 | 0 |
-| `f2_m3_replication_partial` | 2 | 62 | 1 → 5 | 50 | 50 / 0 / 0 | 0 | True | 832.48 | 832.48 | 2381.23 | 13.79 | 3484.21 | 1 | 1 | 0 | 0 |
-| `f2_m3_replication_partial` | 3 | 72 | 1 → 4 | 50 | 50 / 0 / 0 | 0 | True | 533.38 | 533.38 | 2646.47 | 14.16 | 3505.98 | 1 | 1 | 0 | 0 |
-| `f2_quorum_loss` | 1 | 52 | 1 → 9 | 50 | 50 / 0 / 0 | 0 | True | 6606.41 | 1517.46 | 4272.59 | 12.89 | 7368.63 | 2 | 0 | 0 | 0 |
-| `f2_quorum_loss` | 2 | 62 | 1 → 7 | 50 | 50 / 0 / 0 | 0 | True | 5983.27 | 893.32 | 4002.78 | 13.24 | 7179.21 | 1 | 0 | 0 | 0 |
-| `f2_quorum_loss` | 3 | 72 | 1 → 7 | 50 | 50 / 0 / 0 | 0 | True | 6187.79 | 1098.29 | 1990.83 | 14.22 | 6644.27 | 1 | 0 | 0 | 0 |
-| `f1_fencing_validation` | 1 | 52 | 1 → 1 | 4 | 4 / 0 / 0 *(+1 stale)* | 0 | True | 0.00 | 0.00 | 0.00 | 9.79 | 17.77 | 0 | 0 | 0 | 1 |
+| `baseline_no_fault` | 1 | 52 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 34.14 | 77.81 | 0 | 0 | 0 | 0 |
+| `baseline_no_fault` | 2 | 62 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 34.60 | 81.52 | 0 | 0 | 0 | 0 |
+| `baseline_no_fault` | 3 | 72 | 2 → 2 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 0.00 | 36.69 | 195.46 | 0 | 0 | 0 | 0 |
+| `f2_m1_follower_idle` | 1 | 52 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 2778.79 | 45.80 | 956.58 | 0 | 0 | 0 | 0 |
+| `f2_m1_follower_idle` | 2 | 62 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 3166.83 | 38.80 | 134.56 | 0 | 0 | 0 | 0 |
+| `f2_m1_follower_idle` | 3 | 72 | 1 → 1 | 50 | 50 / 0 / 0 | 0 | True | 0.00 | 0.00 | 3035.16 | 36.95 | 90.04 | 0 | 0 | 0 | 0 |
+| `f2_m1_leader_idle` | 1 | 52 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 813.49 | 813.49 | 3205.64 | 36.87 | 258.61 | 0 | 0 | 0 | 0 |
+| `f2_m1_leader_idle` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 716.73 | 716.73 | 2826.32 | 38.12 | 308.22 | 0 | 0 | 0 | 0 |
+| `f2_m1_leader_idle` | 3 | 72 | 3 → 4 | 50 | 50 / 0 / 0 | 0 | True | 715.98 | 715.98 | 3001.84 | 36.83 | 130.32 | 0 | 0 | 0 | 0 |
+| `f2_m2_before_append` | 1 | 52 | 5 → 6 | 50 | 50 / 0 / 0 | 0 | True | 528.24 | 528.24 | 2829.55 | 38.84 | 700.55 | 1 | 0 | 0 | 0 |
+| `f2_m2_before_append` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 519.58 | 519.58 | 2860.95 | 45.92 | 601.26 | 1 | 0 | 0 | 0 |
+| `f2_m2_before_append` | 3 | 72 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 728.61 | 728.61 | 2504.10 | 43.49 | 3196.29 | 1 | 0 | 0 | 0 |
+| `f2_m2_before_reply` | 1 | 52 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 729.22 | 729.22 | 3070.97 | 56.92 | 954.57 | 1 | 1 | 0 | 0 |
+| `f2_m2_before_reply` | 2 | 62 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 532.42 | 532.42 | 3187.02 | 41.31 | 2093.34 | 2 | 1 | 0 | 0 |
+| `f2_m2_before_reply` | 3 | 72 | 3 → 4 | 50 | 50 / 0 / 0 | 0 | True | 536.80 | 536.80 | 3167.23 | 43.91 | 2249.50 | 2 | 1 | 0 | 0 |
+| `f2_m3_replication_conflict` | 1 | 52 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 558.39 | 558.39 | 2382.66 | 41.41 | 2333.72 | 2 | 0 | 1 | 0 |
+| `f2_m3_replication_conflict` | 2 | 62 | 3 → 4 | 50 | 50 / 0 / 0 | 0 | True | 430.05 | 430.05 | 3121.56 | 42.38 | 2063.46 | 2 | 0 | 1 | 0 |
+| `f2_m3_replication_conflict` | 3 | 72 | 5 → 6 | 50 | 50 / 0 / 0 | 0 | True | 336.93 | 336.93 | 3068.17 | 40.86 | 323.98 | 1 | 0 | 1 | 0 |
+| `f2_m3_replication_partial` | 1 | 52 | 7 → 9 | 50 | 50 / 0 / 0 | 0 | True | 750.00 | 750.00 | 3160.71 | 43.32 | 679.37 | 1 | 1 | 0 | 0 |
+| `f2_m3_replication_partial` | 2 | 62 | 1 → 3 | 50 | 50 / 0 / 0 | 0 | True | 730.54 | 730.54 | 3178.91 | 50.77 | 769.50 | 1 | 1 | 0 | 0 |
+| `f2_m3_replication_partial` | 3 | 72 | 1 → 3 | 50 | 50 / 0 / 0 | 0 | True | 522.09 | 522.09 | 2906.85 | 42.47 | 362.09 | 1 | 1 | 0 | 0 |
+| `f2_quorum_loss` | 1 | 52 | 1 → 11 | 50 | 50 / 0 / 0 | 0 | True | 7316.29 | 2221.34 | 3209.24 | 41.02 | 7166.90 | 2 | 0 | 0 | 0 |
+| `f2_quorum_loss` | 2 | 62 | 12 → 23 | 50 | 50 / 0 / 0 | 0 | True | 7525.69 | 2426.11 | 3235.31 | 44.06 | 7202.50 | 2 | 0 | 0 | 0 |
+| `f2_quorum_loss` | 3 | 72 | 1 → 12 | 50 | 50 / 0 / 0 | 0 | True | 7531.22 | 2434.88 | 3127.46 | 46.66 | 7385.12 | 1 | 0 | 0 | 0 |
+| `f2_omission_partition` | 1 | 52 | 1 → 3 | 50 | 50 / 0 / 0 | 0 | True | 1160.14 | 1160.14 | 2020.84 | 40.50 | 11964.89 | 6 | 0 | 6 | 0 |
+| `f2_omission_partition` | 2 | 62 | 4 → 5 | 50 | 50 / 0 / 0 | 0 | True | 433.80 | 433.80 | 2008.30 | 38.93 | 9994.73 | 5 | 0 | 5 | 0 |
+| `f2_omission_partition` | 3 | 72 | 1 → 2 | 50 | 50 / 0 / 0 | 0 | True | 553.97 | 553.97 | 2251.32 | 37.43 | 9990.69 | 5 | 0 | 5 | 0 |
+| `f2_read_consistency_validation` | 1 | 52 | 3 → 3 | 8 | 8 / 0 / 0 | 0 | True | 0.00 | 0.00 | 492.41 | 21.74 | 27.43 | 0 | 0 | 0 | 0 |
+| `f2_read_consistency_validation` | 2 | 62 | 1 → 1 | 8 | 8 / 0 / 0 | 0 | True | 0.00 | 0.00 | 500.70 | 21.48 | 24.26 | 0 | 0 | 0 | 0 |
+| `f2_read_consistency_validation` | 3 | 72 | 1 → 1 | 8 | 8 / 0 / 0 | 0 | True | 0.00 | 0.00 | 499.20 | 22.73 | 25.44 | 0 | 0 | 0 | 0 |
+| `f1_fencing_validation` | 1 | 52 | 1 → 1 | 4 | 4 / 0 / 0 *(+1 stale)* | 0 | True | 0.00 | 0.00 | 0.00 | 23.16 | 24.85 | 0 | 0 | 0 | 1 |
+| `f1_fencing_validation` | 2 | 62 | 1 → 1 | 4 | 4 / 0 / 0 *(+1 stale)* | 0 | True | 0.00 | 0.00 | 0.00 | 22.80 | 24.75 | 0 | 0 | 0 | 1 |
+| `f1_fencing_validation` | 3 | 72 | 1 → 1 | 4 | 4 / 0 / 0 *(+1 stale)* | 0 | True | 0.00 | 0.00 | 0.00 | 22.14 | 24.98 | 0 | 0 | 0 | 1 |
 
 ### 7.3. Gráficos e Interpretação dos Resultados
 
@@ -315,15 +336,17 @@ Todos os cenários F2 foram executados com **3 repetições independentes** (`se
   <img src="results/charts/04_classificacao_verificador.png" alt="Classificação Oficial do Verificador" width="850">
 </p>
 
-1. **Segurança Absoluta e Integridade (`applied_multiple = 0`, `lost_confirmed = 0`, `overlap = 0`):** Em todas as **25 rodadas** (totalizando **1.204 operações legítimas** sobre $R$), o verificador oficial confirmou **100% aplicados exatamente uma vez**, zero duplicações, zero perdas confirmadas, zero violações de exclusão mútua no Cluster Sync e 100% de convergência após reintegração.
-2. **Distinção Líder vs. Seguidor (Momento 1):** A queda de um seguidor ocioso (`f2_m1_follower_idle`) produziu **0,00 ms** de indisponibilidade, pois as threads replicadoras dedicadas por peer isolam o atraso de rede/DNS do seguidor morto enquanto o líder continua comitando com o segundo seguidor. Já a queda do líder (`f2_m1_leader_idle`) gerou **817,20 ms** médios de indisponibilidade, refletindo diretamente o intervalo `ELECTION_TIMEOUT` (`450–900 ms`).
-3. **Diferença Precisa entre Momento 2a (`dedup = 0`) e Momento 2b (`dedup = 3`):**
-   - Em `f2_m2_before_append` (crash antes do WAL), o pedido não havia sido persistido em lugar algum; os **4 reenvios** foram aplicados pela primeira vez pelo novo líder (`dedup_hits = 0`).
-   - Em `f2_m2_before_reply` (crash após commit em maioria e antes do ACK), a resposta HTTP foi perdida, mas o novo líder já possuía a entrada no histórico; todos os **3 reenvios** acionaram a deduplicação atômica (`dedup_hits = 1` por repetição), devolvendo `COMMITTED` sem incrementar $R$ duas vezes.
-4. **Conflitos de Log e Restrição de Eleição no Momento 3:**
-   - Em `f2_m3_replication_conflict`, o antigo líder gravou uma entrada órfã em seu WAL com `replicate_to_n=0` antes de cair; ao ser reintegrado, detectou e truncou o conflito de termo (`log_conflicts_resolved = 1` nas reps 1 e 2; na rep 3 o heartbeat periódico paralelo de 120ms replicou a entrada milissegundos antes do `os._exit(1)`, convertendo o reenvio em `dedup=1` — em ambos os casos, $R=50$ convergiu perfeitamente).
-   - Em `f2_m3_replication_partial` (`replicate_to_n=1`), apenas o seguidor que recebeu a entrada venceu a eleição (regra da Seção 5.4.1), confirmou a entrada via `NOOP` no novo termo (Seção 5.4.2) e deduplicou todos os reenvios (`dedup_hits = 4`).
-5. **Bloqueio Seguro na Perda de Quórum (`f2_quorum_loss`):** Com 2 de 3 réplicas fora do ar (apenas 1/3 viva), o sistema bloqueou novas escritas com segurança durante toda a janela de falha (`downtime = 6.259 ms` médios) sem eleger líder ilegítimo nem corromper $R$, recuperando automaticamente em `1.169 ms` médios após o retorno da 2ª réplica.
+<p align="center">
+  <img src="results/charts/05_local_vs_azure_multiaz.png" alt="Local Single-Host vs Azure Multi-AZ" width="850">
+</p>
+
+1. **Segurança Absoluta e Integridade (`applied_multiple = 0`, `lost_confirmed = 0`, `overlap = 0`):** Em todas as **33 rodadas na Azure Multi-AZ** (totalizando **1.386 operações legítimas** sobre $R$), o verificador oficial confirmou **100% aplicados exatamente uma vez**, zero duplicações, zero perdas confirmadas, zero violações de exclusão mútua no Cluster Sync e 100% de convergência, além de **3/3 rejeições** de escrita obsoleta (`409 STALE_FENCING_TOKEN`) em `f1_fencing_validation`.
+2. **Distinção Líder vs. Seguidor (Momento 1):** A queda de um seguidor ocioso (`f2_m1_follower_idle`) produziu **0,00 ms** de indisponibilidade, validada empiricamente por sonda imediata de `GET /store/read?mode=linearizable` retornando `HTTP 200` logo após o crash do seguidor; já a queda do líder (`f2_m1_leader_idle`) gerou **748,73 ms** médios de indisponibilidade até a eleição do novo líder em outra Zona de Disponibilidade.
+3. **Diferença Precisa entre Momento 2a (`dedup = 0`) e Momento 2b (`dedup = 3`):** Em `f2_m2_before_append` (crash antes do WAL), os **3 reenvios** foram aplicados pela primeira vez pelo novo líder (`dedup_hits = 0`). Já em `f2_m2_before_reply` (crash após commit em maioria e antes do ACK), os **5 reenvios** (incluindo tentativas antes da estabilização do novo líder) acionaram exatamente **1 hit de deduplicação por repetição (`dedup_hits = 3`)**, devolvendo `COMMITTED` sem incrementar $R$ duas vezes.
+4. **Momento 3 Determinístico (`M3a confl = 3/3` e `M3b dedup = 3/3`):** Após corrigir a condição de corrida em `store.py` (flag atômica `replication_paused` sob `self.lock` durante o hook `during_replication`), `f2_m3_replication_conflict` reproduziu de forma **100% determinística** a entrada órfã e o truncamento de conflito na reintegração (`log_conflicts_resolved = 1` em 3/3 reps, `dedup = 0`), enquanto `f2_m3_replication_partial` (`replicate_to_n=1`) validou a restrição da Seção 5.4.1 e o commit via `NOOP` (Seção 5.4.2) com `dedup_hits = 3/3`.
+5. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`):** Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **715,97 ms** médios e o *cooldown* em HTTP `503` em `node.py` redirecionou o Sync ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`6 + 5 + 5`), convergindo perfeitamente para $R=50$.
+6. **Leitura Linearizável vs. Local (`f2_read_consistency_validation`) e Perda de Quórum (`f2_quorum_loss`):** Ao isolar um seguidor após 5 commits enquanto a maioria avançava até $R=8$, a leitura `?mode=local` no seguidor devolveu dado defasado (`counter=5`, `may_be_stale=True`) enquanto `?mode=linearizable` no líder devolveu `counter=8` em **3/3 reps** (catch-up médio de **497,44 ms** após o reparo). Já em `f2_quorum_loss`, com 2/3 réplicas caídas, leituras linearizáveis e novas escritas foram bloqueadas com segurança (`linearizable_blocked_no_quorum = True` em **3/3 reps**) enquanto `?mode=local` seguiu respondendo; restaurada a 2ª réplica, o quórum recuperou em **2.360,78 ms** médios e a 3ª réplica sincronizou em **3.190,67 ms** (cronometragem corrigida a partir do reinício da 3ª réplica).
+7. **Comparação Local (Single-Host) vs. Nuvem Azure Multi-AZ:** Como mostra o Gráfico 5 (`05_local_vs_azure_multiaz.png`), a latência mediana `p50` aumentou de `~14–19 ms` (local) para `~35–47 ms` (Azure Multi-AZ) devido ao túnel VXLAN inter-AZ (`0,87–1,21 ms` RTT) e ao `fsync` em disco gerenciado `StandardSSD_LRS`. A recuperação de líder permaneceu equivalente (`~442–749 ms`, dominada pelo `ELECTION_TIMEOUT` de `450–900 ms`), e o *catch-up* pós-crash passou de `~1,5–2,4 s` (restart local Compose) para `~2,7–3,2 s` (reagendamento distribuído pelo Docker Swarm via `docker service update --force`).
 
 ---
 

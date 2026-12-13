@@ -1,0 +1,230 @@
+=== tp3_observer ===
+2026-12-13T23:31:27.182294946Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-001 | ativos=1
+2026-12-13T23:31:27.202054759Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-001 | ativos=0
+2026-12-13T23:31:27.662238181Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-002 | ativos=1
+2026-12-13T23:31:27.682361334Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-002 | ativos=0
+2026-12-13T23:31:27.863989250Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-003 | ativos=1
+2026-12-13T23:31:27.880542083Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-003 | ativos=0
+2026-12-13T23:31:27.890065157Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-001 | ativos=1
+2026-12-13T23:31:27.909659978Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-001 | ativos=0
+2026-12-13T23:31:27.918117000Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-001 | ativos=1
+2026-12-13T23:31:27.944169536Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-001 | ativos=0
+2026-12-13T23:31:27.949676921Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-001 | ativos=1
+2026-12-13T23:31:27.970266362Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-001 | ativos=0
+2026-12-13T23:31:27.978517797Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-001 | ativos=1
+2026-12-13T23:31:27.994357607Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-001 | ativos=0
+2026-12-13T23:31:28.224234162Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-002 | ativos=1
+2026-12-13T23:31:28.241486031Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-002 | ativos=0
+2026-12-13T23:31:28.250964805Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-004 | ativos=1
+2026-12-13T23:31:28.267449564Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-004 | ativos=0
+2026-12-13T23:31:28.276667305Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-002 | ativos=1
+2026-12-13T23:31:28.294990126Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-002 | ativos=0
+2026-12-13T23:31:28.314145945Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-002 | ativos=1
+2026-12-13T23:31:28.332609807Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-002 | ativos=0
+2026-12-13T23:31:28.528445404Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-003 | ativos=1
+2026-12-13T23:31:30.538996761Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-003 | ativos=0
+2026-12-13T23:31:30.545787306Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-002 | ativos=1
+2026-12-13T23:31:35.049246953Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-002 | ativos=0
+2026-12-13T23:31:35.058893264Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-005 | ativos=1
+2026-12-13T23:31:35.702672977Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-005 | ativos=0
+2026-12-13T23:31:35.712211526Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-003 | ativos=1
+2026-12-13T23:31:35.730560876Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-003 | ativos=0
+2026-12-13T23:31:35.741612564Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-003 | ativos=1
+2026-12-13T23:31:35.758822148Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-003 | ativos=0
+2026-12-13T23:31:35.768522435Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-003 | ativos=1
+2026-12-13T23:31:35.781634409Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-003 | ativos=0
+2026-12-13T23:31:35.788543196Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-002 | ativos=1
+2026-12-13T23:31:35.803877150Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-002 | ativos=0
+2026-12-13T23:31:36.095847899Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-004 | ativos=1
+2026-12-13T23:31:36.112649622Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-004 | ativos=0
+2026-12-13T23:31:36.119284616Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-003 | ativos=1
+2026-12-13T23:31:36.136732316Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-003 | ativos=0
+2026-12-13T23:31:36.166191100Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-006 | ativos=1
+2026-12-13T23:31:36.181763363Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-006 | ativos=0
+2026-12-13T23:31:36.198999867Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-004 | ativos=1
+2026-12-13T23:31:36.213362832Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-004 | ativos=0
+2026-12-13T23:31:36.293707685Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-004 | ativos=1
+2026-12-13T23:31:36.311059387Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-004 | ativos=0
+2026-12-13T23:31:36.352836218Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-004 | ativos=1
+2026-12-13T23:31:36.368908066Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-004 | ativos=0
+2026-12-13T23:31:36.527476388Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-007 | ativos=1
+2026-12-13T23:31:36.543555037Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-007 | ativos=0
+2026-12-13T23:31:36.556197301Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-005 | ativos=1
+2026-12-13T23:31:36.571663379Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-005 | ativos=0
+2026-12-13T23:31:36.596573068Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-005 | ativos=1
+2026-12-13T23:31:36.613244707Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-005 | ativos=0
+2026-12-13T23:31:36.624718021Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-005 | ativos=1
+2026-12-13T23:31:36.643138014Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-005 | ativos=0
+2026-12-13T23:31:36.672325848Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-005 | ativos=1
+2026-12-13T23:31:36.687548436Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-005 | ativos=0
+2026-12-13T23:31:36.897471294Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-008 | ativos=1
+2026-12-13T23:31:36.914852048Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-008 | ativos=0
+2026-12-13T23:31:36.995769723Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-006 | ativos=1
+2026-12-13T23:31:37.012560705Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-006 | ativos=0
+2026-12-13T23:31:37.024060189Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-006 | ativos=1
+2026-12-13T23:31:37.040750804Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-006 | ativos=0
+2026-12-13T23:31:37.080439717Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-006 | ativos=1
+2026-12-13T23:31:37.096925986Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-006 | ativos=0
+2026-12-13T23:31:37.104577818Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-006 | ativos=1
+2026-12-13T23:31:37.126642636Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-006 | ativos=0
+2026-12-13T23:31:37.235521508Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-007 | ativos=1
+2026-12-13T23:31:37.262326566Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-007 | ativos=0
+2026-12-13T23:31:37.290299073Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-009 | ativos=1
+2026-12-13T23:31:37.313062800Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-009 | ativos=0
+2026-12-13T23:31:37.355812225Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-007 | ativos=1
+2026-12-13T23:31:37.377457535Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-007 | ativos=0
+2026-12-13T23:31:37.416145404Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-007 | ativos=1
+2026-12-13T23:31:37.431263063Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-007 | ativos=0
+2026-12-13T23:31:37.474608949Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-007 | ativos=1
+2026-12-13T23:31:37.489801789Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-007 | ativos=0
+2026-12-13T23:31:37.545647888Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-008 | ativos=1
+2026-12-13T23:31:37.564060597Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-008 | ativos=0
+2026-12-13T23:31:37.759996891Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-008 | ativos=1
+2026-12-13T23:31:37.775387875Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-008 | ativos=0
+2026-12-13T23:31:37.784999734Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-008 | ativos=1
+2026-12-13T23:31:37.800925884Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-008 | ativos=0
+2026-12-13T23:31:37.810954633Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-009 | ativos=1
+2026-12-13T23:31:37.830012421Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-009 | ativos=0
+2026-12-13T23:31:37.839460002Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node1 | req=client1-010 | ativos=1
+2026-12-13T23:31:37.863040251Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node1 | req=client1-010 | ativos=0
+2026-12-13T23:31:37.927833992Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-008 | ativos=1
+2026-12-13T23:31:37.944030729Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-008 | ativos=0
+2026-12-13T23:31:38.044744276Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-009 | ativos=1
+2026-12-13T23:31:38.067341401Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-009 | ativos=0
+2026-12-13T23:31:38.118716065Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-009 | ativos=1
+2026-12-13T23:31:38.134792175Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-009 | ativos=0
+2026-12-13T23:31:38.182495216Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-009 | ativos=1
+2026-12-13T23:31:38.207189719Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-009 | ativos=0
+2026-12-13T23:31:38.292054863Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node2 | req=client2-010 | ativos=1
+2026-12-13T23:31:38.310772984Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node2 | req=client2-010 | ativos=0
+2026-12-13T23:31:38.398387169Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node4 | req=client4-010 | ativos=1
+2026-12-13T23:31:38.483850175Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node4 | req=client4-010 | ativos=0
+2026-12-13T23:31:38.483865504Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node5 | req=client5-010 | ativos=1
+2026-12-13T23:31:38.483871305Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node5 | req=client5-010 | ativos=0
+2026-12-13T23:31:38.486981271Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] BEGIN | node=node3 | req=client3-010 | ativos=1
+2026-12-13T23:31:38.733885046Z tp3_observer.1.mj9wt47cocr31vxmr0gheg001@vm1    | [OBSERVER] END   | node=node3 | req=client3-010 | ativos=0
+
+
+=== tp3_store1 ===
+2026-12-13T23:31:38.382733045Z tp3_store1.1.bjp31rcz7965zli681ottc27p@vm1    | [INIT] store1 carregou disco | term=1 | voted_for=store1 | log_len=12
+2026-12-13T23:31:38.493937938Z tp3_store1.1.bjp31rcz7965zli681ottc27p@vm1    | [INIT] Store Raft store1 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store1
+2026-12-13T23:31:24.320714571Z tp3_store1.1.rgdf5kf8nw6b4tfgdrwltqngj@vm1    | [OMISSION   ] store1 | term=3 role=LEADER commit=52 app=52 R=50 | drop_peers=[] drop_rate=0.0
+2026-12-13T23:31:24.346966848Z tp3_store1.1.rgdf5kf8nw6b4tfgdrwltqngj@vm1    | [RESET] store1 estado e WAL reinicializados.
+2026-12-13T23:31:24.955673578Z tp3_store1.1.rgdf5kf8nw6b4tfgdrwltqngj@vm1    | [ELECTION   ] store1 | term=1 role=CANDIDATE commit=0 app=0 R=0 | Iniciando eleição para term=1 (last_idx=0, last_term=0)
+2026-12-13T23:31:24.978645594Z tp3_store1.1.rgdf5kf8nw6b4tfgdrwltqngj@vm1    | [LEADER     ] store1 | term=1 role=LEADER commit=0 app=0 R=0 | Eleito LÍDER no term=1 | noop_idx=1
+2026-12-13T23:31:28.363469447Z tp3_store1.1.rgdf5kf8nw6b4tfgdrwltqngj@vm1    | [ADMIN_CRASH] store1 | term=1 role=LEADER commit=12 app=12 R=11 | Crash controlado solicitado via /admin/fault
+
+
+=== tp3_store2 ===
+2026-12-13T23:31:24.320186611Z tp3_store2.1.rm9yrgll32pmjn5g88wagmbgw@vm2    | [OMISSION   ] store2 | term=3 role=FOLLOWER commit=52 app=52 R=50 | drop_peers=[] drop_rate=0.0
+2026-12-13T23:31:24.362406905Z tp3_store2.1.rm9yrgll32pmjn5g88wagmbgw@vm2    | [RESET] store2 estado e WAL reinicializados.
+2026-12-13T23:31:24.971782428Z tp3_store2.1.rm9yrgll32pmjn5g88wagmbgw@vm2    | [VOTE_GRANT ] store2 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
+2026-12-13T23:31:35.525979478Z tp3_store2.1.skfacyttjwa5p3wnab7syfsyj@vm2    | [INIT] store2 carregou disco | term=1 | voted_for=store1 | log_len=12
+2026-12-13T23:31:28.358945275Z tp3_store2.1.rm9yrgll32pmjn5g88wagmbgw@vm2    | [ADMIN_CRASH] store2 | term=1 role=FOLLOWER commit=11 app=11 R=10 | Crash controlado solicitado via /admin/fault
+2026-12-13T23:31:35.539476906Z tp3_store2.1.skfacyttjwa5p3wnab7syfsyj@vm2    | [INIT] Store Raft store2 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store2
+2026-12-13T23:31:35.626610010Z tp3_store2.1.skfacyttjwa5p3wnab7syfsyj@vm2    | [VOTE_GRANT ] store2 | term=11 role=FOLLOWER commit=0 app=0 R=0 | Votou em store3 para term=11
+
+
+=== tp3_store3 ===
+2026-12-13T23:31:24.327497432Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [OMISSION   ] store3 | term=3 role=FOLLOWER commit=52 app=52 R=50 | drop_peers=[] drop_rate=0.0
+2026-12-13T23:31:24.386030615Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [RESET] store3 estado e WAL reinicializados.
+2026-12-13T23:31:24.976458449Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [VOTE_GRANT ] store3 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
+2026-12-13T23:31:29.104482810Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=2 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=2 (last_idx=12, last_term=1)
+2026-12-13T23:31:29.817120469Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=3 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=3 (last_idx=12, last_term=1)
+2026-12-13T23:31:30.328139300Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=4 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=4 (last_idx=12, last_term=1)
+2026-12-13T23:31:31.240493918Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=5 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=5 (last_idx=12, last_term=1)
+2026-12-13T23:31:32.001875587Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=6 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=6 (last_idx=12, last_term=1)
+2026-12-13T23:31:32.863168924Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=7 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=7 (last_idx=12, last_term=1)
+2026-12-13T23:31:33.374778294Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=8 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=8 (last_idx=12, last_term=1)
+2026-12-13T23:31:34.235176137Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=9 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=9 (last_idx=12, last_term=1)
+2026-12-13T23:31:35.046525414Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=10 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=10 (last_idx=12, last_term=1)
+2026-12-13T23:31:35.608228453Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [ELECTION   ] store3 | term=11 role=CANDIDATE commit=11 app=11 R=10 | Iniciando eleição para term=11 (last_idx=12, last_term=1)
+2026-12-13T23:31:35.634533423Z tp3_store3.1.b1jew6ez2vfygb9cxfdlkqc9f@vm3    | [LEADER     ] store3 | term=11 role=LEADER commit=11 app=11 R=10 | Eleito LÍDER no term=11 | noop_idx=13
+
+
+=== tp3_node1 ===
+2026-12-13T23:31:24.387650819Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RESET] node=node1 | father=None | has_token=True
+2026-12-13T23:31:27.180912827Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-001 | token=True | fence=0 | father=None | next=[] 
+2026-12-13T23:31:27.180931692Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-001 | token=True | fence=1 | father=None | next=[] | wait_ms=0.08 | fence_issued=1
+2026-12-13T23:31:27.180938295Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-001 | token=True | fence=1 | father=None | next=[] | fence_used=1
+2026-12-13T23:31:27.203741508Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-001 | token=True | fence=1 | father=None | next=[] | store_status=COMMITTED r=1
+2026-12-13T23:31:27.204496612Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-001 | token=True | fence=1 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:27.204510398Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-001 | token=True | fence=1 | father=None | next=[] | R=1 term=1 idx=2
+2026-12-13T23:31:27.660684060Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-002 | token=True | fence=1 | father=None | next=[] 
+2026-12-13T23:31:27.660747990Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-002 | token=True | fence=2 | father=None | next=[] | wait_ms=0.09 | fence_issued=2
+2026-12-13T23:31:27.660757187Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-002 | token=True | fence=2 | father=None | next=[] | fence_used=2
+2026-12-13T23:31:27.683864740Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-002 | token=True | fence=2 | father=None | next=[] | store_status=COMMITTED r=2
+2026-12-13T23:31:27.684119427Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-002 | token=True | fence=2 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:27.684442853Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-002 | token=True | fence=2 | father=None | next=[] | R=2 term=1 idx=3
+2026-12-13T23:31:27.862499920Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-003 | token=True | fence=2 | father=None | next=[] 
+2026-12-13T23:31:27.862917803Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-003 | token=True | fence=3 | father=None | next=[] | wait_ms=0.14 | fence_issued=3
+2026-12-13T23:31:27.863113109Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-003 | token=True | fence=3 | father=None | next=[] | fence_used=3
+2026-12-13T23:31:27.877007350Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=['node2']
+2026-12-13T23:31:27.882072797Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-003 | token=True | fence=3 | father=node2 | next=['node2'] | store_status=COMMITTED r=3
+2026-12-13T23:31:27.882086863Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-003 | token=False | fence=3 | father=node2 | next=[] -> enviando token para node2
+2026-12-13T23:31:27.882103254Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-003 | token=False | fence=3 | father=node2 | next=[] | R=3 term=1 idx=4
+2026-12-13T23:31:27.888158075Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node5 | father: node2 -> node5 | next=[]
+2026-12-13T23:31:27.917249355Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node4 | father: node5 -> node4 | next=[]
+2026-12-13T23:31:27.925456857Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node3 | father: node4 -> node3 | next=[]
+2026-12-13T23:31:28.232080295Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-004 | token=False | fence=3 | father=node3 | next=[] 
+2026-12-13T23:31:28.246947751Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client2-002 | token=True | fence=8 | father=None | next=[] <- recebido de node2
+2026-12-13T23:31:28.247121557Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-004 | token=True | fence=9 | father=None | next=[] | wait_ms=14.05 | fence_issued=9
+2026-12-13T23:31:28.247312955Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-004 | token=True | fence=9 | father=None | next=[] | fence_used=9
+2026-12-13T23:31:28.254319098Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=['node4']
+2026-12-13T23:31:28.268666159Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-004 | token=True | fence=9 | father=node4 | next=['node4'] | store_status=COMMITTED r=9
+2026-12-13T23:31:28.271299221Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-004 | token=False | fence=9 | father=node4 | next=[] -> enviando token para node4
+2026-12-13T23:31:28.271311144Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-004 | token=False | fence=9 | father=node4 | next=[] | R=9 term=1 idx=10
+2026-12-13T23:31:28.517528617Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node3 | father: node4 -> node3 | next=[]
+2026-12-13T23:31:28.563618923Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-005 | token=False | fence=9 | father=node3 | next=[] 
+2026-12-13T23:31:28.576889917Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=['node2']
+2026-12-13T23:31:35.055807576Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client3-002 | token=True | fence=13 | father=node2 | next=['node2'] <- recebido de node3
+2026-12-13T23:31:35.056191695Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-005 | token=True | fence=14 | father=node2 | next=['node2'] | wait_ms=6492.88 | fence_issued=14
+2026-12-13T23:31:35.056202455Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-005 | token=True | fence=14 | father=node2 | next=['node2'] | fence_used=14
+2026-12-13T23:31:35.704218892Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-005 | token=True | fence=14 | father=node2 | next=['node2'] | store_status=COMMITTED r=12
+2026-12-13T23:31:35.704236274Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-005 | token=False | fence=14 | father=node2 | next=[] -> enviando token para node2
+2026-12-13T23:31:35.704242887Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-005 | token=False | fence=14 | father=node2 | next=[] | R=12 term=11 idx=14
+2026-12-13T23:31:36.157339685Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-006 | token=False | fence=14 | father=node2 | next=[] 
+2026-12-13T23:31:36.163761680Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client1-006 | token=True | fence=20 | father=None | next=[] <- recebido de node3
+2026-12-13T23:31:36.164266245Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-006 | token=True | fence=21 | father=None | next=[] | wait_ms=6.92 | fence_issued=21
+2026-12-13T23:31:36.164274411Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-006 | token=True | fence=21 | father=None | next=[] | fence_used=21
+2026-12-13T23:31:36.182968489Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-006 | token=True | fence=21 | father=None | next=[] | store_status=COMMITTED r=19
+2026-12-13T23:31:36.183331176Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-006 | token=True | fence=21 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:36.183339491Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-006 | token=True | fence=21 | father=None | next=[] | R=19 term=11 idx=21
+2026-12-13T23:31:36.194511422Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node5 | father: None -> node5 | next=[]
+2026-12-13T23:31:36.515937498Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-007 | token=False | fence=21 | father=node5 | next=[] 
+2026-12-13T23:31:36.523838413Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client1-007 | token=True | fence=24 | father=None | next=[] <- recebido de node3
+2026-12-13T23:31:36.524120532Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-007 | token=True | fence=25 | father=None | next=[] | wait_ms=8.19 | fence_issued=25
+2026-12-13T23:31:36.524128797Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-007 | token=True | fence=25 | father=None | next=[] | fence_used=25
+2026-12-13T23:31:36.544799905Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-007 | token=True | fence=25 | father=None | next=[] | store_status=COMMITTED r=23
+2026-12-13T23:31:36.544811958Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-007 | token=True | fence=25 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:36.544817128Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-007 | token=True | fence=25 | father=None | next=[] | R=23 term=11 idx=25
+2026-12-13T23:31:36.549001393Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node3 | father: None -> node3 | next=[]
+2026-12-13T23:31:36.614954859Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node2 | father: node3 -> node2 | next=[]
+2026-12-13T23:31:36.664482250Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node5 | father: node2 -> node5 | next=[]
+2026-12-13T23:31:36.887468894Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-008 | token=False | fence=25 | father=node5 | next=[] 
+2026-12-13T23:31:36.893564939Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client1-008 | token=True | fence=29 | father=None | next=[] <- recebido de node5
+2026-12-13T23:31:36.894060865Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-008 | token=True | fence=30 | father=None | next=[] | wait_ms=6.49 | fence_issued=30
+2026-12-13T23:31:36.894477708Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-008 | token=True | fence=30 | father=None | next=[] | fence_used=30
+2026-12-13T23:31:36.916741075Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-008 | token=True | fence=30 | father=None | next=[] | store_status=COMMITTED r=28
+2026-12-13T23:31:36.916818290Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-008 | token=True | fence=30 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:36.917895760Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-008 | token=True | fence=30 | father=None | next=[] | R=28 term=11 idx=30
+2026-12-13T23:31:36.988100605Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=[]
+2026-12-13T23:31:37.274113495Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-009 | token=False | fence=30 | father=node2 | next=[] 
+2026-12-13T23:31:37.282492565Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client1-009 | token=True | fence=35 | father=None | next=[] <- recebido de node2
+2026-12-13T23:31:37.284492009Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-009 | token=True | fence=36 | father=None | next=[] | wait_ms=10.28 | fence_issued=36
+2026-12-13T23:31:37.288945890Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-009 | token=True | fence=36 | father=None | next=[] | fence_used=36
+2026-12-13T23:31:37.318832464Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-009 | token=True | fence=36 | father=None | next=[] | store_status=COMMITTED r=34
+2026-12-13T23:31:37.318840550Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-009 | token=True | fence=36 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:37.318844587Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-009 | token=True | fence=36 | father=None | next=[] | R=34 term=11 idx=36
+2026-12-13T23:31:37.349767846Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node5 | father: None -> node5 | next=[]
+2026-12-13T23:31:37.775376751Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REQUEST  ] node=node1 | req=client1-010 | token=False | fence=36 | father=node5 | next=[] 
+2026-12-13T23:31:37.834848366Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [TOKEN_RECV] node=node1 | req=client2-009 | token=True | fence=43 | father=None | next=[] <- recebido de node2
+2026-12-13T23:31:37.837287103Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ACQUIRE  ] node=node1 | req=client1-010 | token=True | fence=44 | father=None | next=[] | wait_ms=61.51 | fence_issued=44
+2026-12-13T23:31:37.837299486Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [ENTER    ] node=node1 | req=client1-010 | token=True | fence=44 | father=None | next=[] | fence_used=44
+2026-12-13T23:31:37.865510186Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [EXIT     ] node=node1 | req=client1-010 | token=True | fence=44 | father=None | next=[] | store_status=COMMITTED r=42
+2026-12-13T23:31:37.865522379Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [RELEASE  ] node=node1 | req=client1-010 | token=True | fence=44 | father=None | next=[] -> mantendo token local
+2026-12-13T23:31:37.865527208Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [COMMITTED] node=node1 | req=client1-010 | token=True | fence=44 | father=None | next=[] | R=42 term=11 idx=44
+2026-12-13T23:31:37.917034727Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node3 | father: None -> node3 | next=[]
+2026-12-13T23:31:38.032109757Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node5 | father: node3 -> node5 | next=[]
+2026-12-13T23:31:38.258991429Z tp3_node1.1.i4rfabtrrbqz9v8nr3kfonacw@vm1    | [REV_PATH ] node=node1 | req_from=node2 | father: node5 -> node2 | next=[]
+
