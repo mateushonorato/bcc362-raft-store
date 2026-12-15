@@ -3,7 +3,6 @@
 **Disciplina:** BCC362 — Sistemas Distribuídos (UFOP)  
 **Professor:** Joubert Lima  
 **Equipe:** Kevin e Mateus  
-**Repositório do TP3:** `mateushonorato/bcc362-raft-store` *(evolução do TP2 preservado em [bcc362-naimi-trehel](https://github.com/mateushonorato/bcc362-naimi-trehel))*  
 **Opção Escolhida:**
 - **Cluster Sync (herdado do TP2):** Trilha A — A7: Algoritmo de **Naimi–Tréhel** (1996)
 - **Cluster Store (TP3):** Trilha A — A4: **Consenso Raft** aplicado ao Cluster Store (3 réplicas padrão, com overlay para 5 réplicas)
