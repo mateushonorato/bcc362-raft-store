@@ -3,7 +3,7 @@
 **Disciplina:** BCC362 — Sistemas Distribuídos (UFOP)  
 **Professor:** Joubert Lima  
 **Equipe:** Kevin e Mateus  
-**Branch do TP3:** `tp3` *(a branch `main` preserva intacto o código e relatório originais do TP2)*  
+**Repositório do TP3:** `mateushonorato/bcc362-raft-store` *(evolução do TP2 preservado em [bcc362-naimi-trehel](https://github.com/mateushonorato/bcc362-naimi-trehel))*  
 **Opção Escolhida:**
 - **Cluster Sync (herdado do TP2):** Trilha A — A7: Algoritmo de **Naimi–Tréhel** (1996)
 - **Cluster Store (TP3):** Trilha A — A4: **Consenso Raft** aplicado ao Cluster Store (3 réplicas padrão, com overlay para 5 réplicas)
@@ -136,7 +136,7 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 - **Dashboard Web (`dashboard/Dockerfile`):** `fastapi 0.166.0`, `uvicorn 0.56.0`, `websockets 17.4`, `docker-cli`, `docker-cli-compose`.
 - **Host / Orquestração e Gráficos:** `Python 3.14.10`, `Docker 29.10.1`, `Docker Compose 5.8.1`, `matplotlib 3.11.2`, `numpy 2.5.5`.
 
-### Arquivos do Projeto (Branch `tp3`)
+### Arquivos do Projeto
 ```text
 .
 ├── store.py                        # Réplica Raft do Cluster Store (eleição, WAL+fsync, R, dedup, fencing, hooks F2)
