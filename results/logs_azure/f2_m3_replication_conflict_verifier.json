@@ -22,8 +22,8 @@
     "total_attempts": 52,
     "total_retries": 2,
     "client_dedup_hits": 0,
-    "latency_p50_ms": 41.41,
-    "latency_p95_ms": 2333.72
+    "latency_p50_ms": 46.02,
+    "latency_p95_ms": 2211.34
   },
   "classification_counts": {
     "applied_once": 50,
@@ -106,7 +106,7 @@
   "replicas": {
     "store1": {
       "role": "FOLLOWER",
-      "term": 2,
+      "term": 4,
       "commit_index": 52,
       "last_applied": 52,
       "counter": 50,
@@ -116,11 +116,11 @@
       "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 0
+      "log_conflicts_resolved": 1
     },
     "store2": {
       "role": "LEADER",
-      "term": 2,
+      "term": 4,
       "commit_index": 52,
       "last_applied": 52,
       "counter": 50,
@@ -134,7 +134,7 @@
     },
     "store3": {
       "role": "FOLLOWER",
-      "term": 2,
+      "term": 4,
       "commit_index": 52,
       "last_applied": 52,
       "counter": 50,
@@ -144,7 +144,7 @@
       "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 1
+      "log_conflicts_resolved": 0
     }
   }
 }

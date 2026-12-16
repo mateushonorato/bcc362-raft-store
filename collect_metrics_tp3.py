@@ -35,13 +35,13 @@ from datetime import datetime, timezone
 
 import verifier as tp3_verifier
 
-OBSERVER_URL = "http://localhost:9000"
+OBSERVER_URL = "http://127.0.0.1:9000"
 STORE_URLS = {
-    "store1": "http://localhost:7001",
-    "store2": "http://localhost:7002",
-    "store3": "http://localhost:7003",
+    "store1": "http://127.0.0.1:7001",
+    "store2": "http://127.0.0.1:7002",
+    "store3": "http://127.0.0.1:7003",
 }
-NODE1_URL = "http://localhost:8001"
+NODE1_URL = "http://127.0.0.1:8001"
 
 INFRA_SERVICES = ["observer", "store1", "store2", "store3", "node1", "node2", "node3", "node4", "node5"]
 CLIENT_SERVICES = ["client1", "client2", "client3", "client4", "client5"]
@@ -243,6 +243,7 @@ def restart_store(store_id: str, mode: str, stack: str) -> None:
 
 
 def start_infra(env_vars: dict, mode: str, stack: str) -> str:
+    """Inicializa ou reinicia de forma limpa os serviços de infraestrutura para uma rodada."""
     since_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if mode == "local":
         run_cmd("docker compose down -v --remove-orphans", check=False)
@@ -254,7 +255,7 @@ def start_infra(env_vars: dict, mode: str, stack: str) -> str:
             if not wait_for_http(f"{url}/store/status", timeout=45):
                 raise RuntimeError(f"{sid} não respondeu")
         for i in range(1, 6):
-            if not wait_for_http(f"http://localhost:{8000 + i}/status", timeout=45):
+            if not wait_for_http(f"http://127.0.0.1:{8000 + i}/status", timeout=45):
                 raise RuntimeError(f"node{i} não respondeu")
         return since_iso
 
@@ -269,7 +270,7 @@ def start_infra(env_vars: dict, mode: str, stack: str) -> str:
     if not wait_for_http(f"{OBSERVER_URL}/stats", timeout=30):
         raise RuntimeError("Observer (Swarm) não respondeu")
     for i in range(1, 6):
-        if not wait_for_http(f"http://localhost:{8000 + i}/status", timeout=30):
+        if not wait_for_http(f"http://127.0.0.1:{8000 + i}/status", timeout=30):
             raise RuntimeError(f"node{i} (Swarm) não respondeu")
 
     clear_all_store_faults()
@@ -278,7 +279,7 @@ def start_infra(env_vars: dict, mode: str, stack: str) -> str:
         if code != 200:
             raise RuntimeError(f"Falha ao resetar {sid}: {code} {resp}")
     for i in range(1, 6):
-        code, _ = post_json(f"http://localhost:{8000 + i}/reset", {}, timeout=3.0)
+        code, _ = post_json(f"http://127.0.0.1:{8000 + i}/reset", {}, timeout=3.0)
         if code != 200:
             raise RuntimeError(f"Falha ao resetar node{i}")
     code_obs, _ = post_json(f"{OBSERVER_URL}/reset", {}, timeout=3.0)
@@ -868,7 +869,7 @@ def run_single_experiment(
 
         res = {
             "experiment": scenario,
-            "family": "F2",
+            "family": "Ref" if scenario == "baseline_no_fault" else "F2",
             "mode": mode,
             "repetition": rep_idx,
             "seed": seed,

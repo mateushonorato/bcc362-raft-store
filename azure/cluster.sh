@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# cluster.sh — Manage the TP3 Multi-AZ Docker Swarm cluster on Microsoft Azure
-# Uses your active Azure CLI session (verified "Azure for Students" recommended).
-# Never hardcodes credentials, subscription IDs, or public IPs.
+# cluster.sh — Gerencia o cluster Docker Swarm Multi-AZ do TP3 na Microsoft Azure
+# Utiliza a sessão ativa do Azure CLI (recomendado: assinatura "Azure for Students").
+# Nunca grava credenciais, IDs de assinatura ou IPs públicos em código.
 
 set -euo pipefail
 
@@ -27,13 +27,12 @@ ssh_opts=(
 )
 
 check_sub_safety() {
-  local sub_info quota_id name sub_id
+  local sub_info name sub_id
   sub_info="$(az account show "${SUB_ARGS[@]}" --query "[name,id]" -o tsv)"
-  name="$(echo "$sub_info" | head -n1)"
-  sub_id="$(echo "$sub_info" | tail -n1)"
+  IFS=$'\t' read -r name sub_id <<< "$sub_info"
   if [[ "$name" != *"Students"* && "${TP3_ALLOW_NON_STUDENT:-0}" != "1" ]]; then
-    echo "ERROR: Active subscription is '$name' ($sub_id), not Azure for Students." >&2
-    echo "Run 'az account set --subscription \"Azure for Students\"' or export TP3_AZURE_SUBSCRIPTION." >&2
+    echo "ERRO: Assinatura ativa '$name' ($sub_id) não é Azure for Students." >&2
+    echo "Execute 'az account set --subscription \"Azure for Students\"' ou exporte TP3_AZURE_SUBSCRIPTION." >&2
     exit 1
   fi
 }
@@ -44,41 +43,41 @@ get_vm_ip() {
 }
 
 cmd_status() {
-  echo "=== Azure VMs ($RG / $LOCATION) ==="
+  echo "=== VMs na Azure ($RG / $LOCATION) ==="
   az vm list "${SUB_ARGS[@]}" -g "$RG" -d \
-    --query "[].{VM:name, Zone:zones[0], Size:hardwareProfile.vmSize, PowerState:powerState, PrivateIP:privateIps, PublicIP:publicIps}" \
+    --query "[].{VM:name, Zona:zones[0], SKU:hardwareProfile.vmSize, Estado:powerState, IPPrivado:privateIps, IPPublico:publicIps}" \
     -o table
   local ip1
   ip1="$(get_vm_ip vm1 2>/dev/null || true)"
   if [[ -n "$ip1" ]]; then
     echo ""
-    echo "Dashboard URL : http://${ip1}:8080"
-    echo "Observer Stats: ssh -i $SSH_KEY ${ADMIN_USER}@${ip1} 'curl -s http://localhost:9000/stats'"
+    echo "URL Dashboard : http://${ip1}:8080"
+    echo "Stats Observer: ssh -i $SSH_KEY ${ADMIN_USER}@${ip1} 'curl -s --max-time 3 http://127.0.0.1:9000/stats'"
   fi
 }
 
 cmd_start() {
   check_sub_safety
-  echo "Starting vm1, vm2, vm3 in parallel ($RG)..."
+  echo "Iniciando vm1, vm2 e vm3 em paralelo ($RG)..."
   for vm in "${VMS[@]}"; do
     az vm start "${SUB_ARGS[@]}" -g "$RG" -n "$vm" --no-wait
   done
   for vm in "${VMS[@]}"; do
     az vm wait "${SUB_ARGS[@]}" -g "$RG" -n "$vm" --custom "instanceView.statuses[?code=='PowerState/running']"
   done
-  echo "All 3 VMs are running."
+  echo "Todas as 3 VMs estão em execução."
   cmd_status
 }
 
 cmd_stop() {
-  echo "Deallocating vm1, vm2, vm3 in parallel (stops compute billing)..."
+  echo "Desalocando vm1, vm2 e vm3 em paralelo (interrompe cobrança de vCPU)..."
   for vm in "${VMS[@]}"; do
     az vm deallocate "${SUB_ARGS[@]}" -g "$RG" -n "$vm" --no-wait
   done
   for vm in "${VMS[@]}"; do
     az vm wait "${SUB_ARGS[@]}" -g "$RG" -n "$vm" --custom "instanceView.statuses[?code=='PowerState/deallocated']"
   done
-  echo "All 3 VMs deallocated."
+  echo "Todas as 3 VMs foram desalocadas."
   cmd_status
 }
 
@@ -97,7 +96,7 @@ cmd_deploy() {
     ips+=("$(get_vm_ip "$vm")")
   done
 
-  echo "Syncing repository source to vm1 (${ips[0]}), vm2 (${ips[1]}), vm3 (${ips[2]})..."
+  echo "Sincronizando código-fonte para vm1 (${ips[0]}), vm2 (${ips[1]}) e vm3 (${ips[2]})..."
   local tar_tmp
   tar_tmp="$(mktemp /tmp/tp3-src-XXXXXX.tar.gz)"
   trap 'rm -f "${tar_tmp:-}"' RETURN
@@ -116,10 +115,9 @@ cmd_deploy() {
       "tar -xzf ~/tp3-src.tar.gz -C ~/sd2 && rm -f ~/tp3-src.tar.gz"
   done
 
-  echo "Building cluster-sync:latest in parallel across vm1, vm2, vm3..."
+  echo "Construindo cluster-sync:latest em paralelo nas 3 AZs (vm1, vm2, vm3)..."
   local pids=()
   for i in "${!VMS[@]}"; do
-    local vm="${VMS[$i]}"
     local ip="${ips[$i]}"
     (
       ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ip}" "cd ~/sd2 && docker build -t cluster-sync:latest ."
@@ -130,47 +128,52 @@ cmd_deploy() {
     wait "$pid"
   done
 
-  echo "Building tp3-dashboard:latest on vm1 (${ips[0]})..."
+  echo "Construindo tp3-dashboard:latest na vm1 (${ips[0]})..."
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ips[0]}" \
     "cd ~/sd2 && docker build -f dashboard/Dockerfile -t tp3-dashboard:latest ."
 
-  echo "Deploying Docker Swarm stack '$STACK_NAME' + Dashboard on vm1..."
+  echo "Publicando stack Docker Swarm '$STACK_NAME' + Dashboard na vm1..."
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ips[0]}" \
     "cd ~/sd2 && docker stack deploy -c docker-stack.yml '$STACK_NAME' && docker stack deploy -c docker-stack.dashboard.yml '$STACK_NAME'"
 
-  echo "Deployed! Dashboard available shortly at: http://${ips[0]}:8080"
+  # Força reciclagem dos serviços permanentes para que assumam as imagens locais recém-compiladas
+  echo "Atualizando serviços ativos na stack '$STACK_NAME' para usar as novas imagens..."
+  ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ips[0]}" \
+    "for svc in observer store1 store2 store3 node1 node2 node3 node4 node5 dashboard; do docker service update --force -d \"${STACK_NAME}_\${svc}\" >/dev/null 2>&1 || true; done"
+
+  echo "Deploy concluído! Dashboard disponível em instantes em: http://${ips[0]}:8080"
 }
 
 cmd_verify() {
   local ip1
   ip1="$(get_vm_ip vm1)"
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ip1}" \
-    "cd ~/sd2 && python3 verifier.py --observer http://localhost:9000 --stores http://localhost:7001,http://localhost:7002,http://localhost:7003"
+    "cd ~/sd2 && python3 verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003"
 }
 
 cmd_destroy() {
   check_sub_safety
-  read -r -p "Permanently delete Azure Resource Group '$RG' and ALL VMs/disks/IPs? [y/N] " ans
+  read -r -p "Remover permanentemente o Resource Group '$RG' e TODAS as VMs/discos/IPs? [y/N] " ans
   if [[ "$ans" =~ ^[Yy]$ ]]; then
     az group delete "${SUB_ARGS[@]}" --name "$RG" --yes --no-wait
-    echo "Deletion initiated for Resource Group '$RG'."
+    echo "Remoção iniciada para o Resource Group '$RG'."
   else
-    echo "Aborted."
+    echo "Operação cancelada."
   fi
 }
 
 usage() {
   cat <<EOF
-Usage: $0 <command> [args]
+Uso: $0 <comando> [args]
 
-Commands:
-  status           Show VM power states, AZs, IPs, and Dashboard URL
-  start            Start vm1, vm2, vm3 in parallel
-  stop             Deallocate vm1, vm2, vm3 (stops VM compute charges)
-  ssh [vm1|vm2|vm3] Open SSH session (optional command after VM name)
-  deploy           Sync code, build Docker images across all 3 AZs, and deploy stack
-  verify           Run official TP3 verifier.py against the live Swarm cluster
-  destroy          Delete the entire Resource Group ($RG)
+Comandos:
+  status            Exibe estados das VMs, zonas, IPs e URL do Dashboard
+  start             Liga vm1, vm2 e vm3 em paralelo
+  stop              Desaloca vm1, vm2 e vm3 (zera cobrança de vCPU)
+  ssh [vm1|vm2|vm3] Abre sessão SSH (comando opcional após o nome da VM)
+  deploy            Sincroniza código, compila imagens nas 3 AZs e atualiza a stack Swarm
+  verify            Executa verifier.py contra o cluster Swarm em execução
+  destroy           Remove todo o Resource Group ($RG) na Azure
 EOF
 }
 

@@ -53,9 +53,9 @@ def percentile(sorted_vals: list[float], p: float) -> float:
 
 
 def _pick_authoritative_replica(replica_states: dict[str, dict]) -> dict | None:
+    """Seleciona a réplica autoritativa priorizando maior termo sobre papel LEADER obsoleto."""
     if not replica_states:
         return None
-    # Prefere a réplica no maior termo; em empate, o líder atual e maior commit_index.
     candidates = list(replica_states.values())
     candidates.sort(
         key=lambda s: (
@@ -159,6 +159,7 @@ def verify_from_snapshots(
 
         if max_cnt_any > 1:
             classified["applied_multiple"].append(rid)
+        # Sem quórum legível, ausência no estado minoritário é tratada como 'unknown' e não perda confirmada
         elif not quorum_readable and (outcome != "COMMITTED" or cnt == 0):
             classified["unknown"].append(rid)
             if cnt == 1:

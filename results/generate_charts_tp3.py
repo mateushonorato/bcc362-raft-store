@@ -59,6 +59,7 @@ LABELS = {
 
 
 def load_grouped(csv_path: Path) -> dict[str, dict]:
+    """Agrupa execuções por cenário e calcula médias das métricas coletadas."""
     groups = defaultdict(list)
     with open(csv_path, encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -70,6 +71,7 @@ def load_grouped(csv_path: Path) -> dict[str, dict]:
             return sum(float(r[col]) for r in rows) / len(rows)
 
         summary[exp] = {
+            "num_requests": avg("num_requests"),
             "p50": avg("latency_p50_ms"),
             "p95": avg("latency_p95_ms"),
             "downtime": avg("downtime_ms"),
@@ -217,10 +219,12 @@ def plot_retries_dedup(data: dict):
 
 
 def plot_verifier(data: dict):
+    """Plota a classificação oficial do verificador comparando aplicados 1x, duplicatas e perdas."""
     keys = [k for k in LABELS if k in data]
     x = np.arange(len(keys))
     w = 0.26
     once = [data[k]["applied_once"] for k in keys]
+    totals = [data[k]["num_requests"] for k in keys]
     mult = [data[k]["applied_multiple"] for k in keys]
     lost = [data[k]["lost"] for k in keys]
 
@@ -229,10 +233,11 @@ def plot_verifier(data: dict):
     b2 = ax.bar(x, mult, w, label="Aplicado > 1x (Duplicata)", color="#e53e3e", edgecolor="#742a2a")
     b3 = ax.bar(x + w, lost, w, label="Confirmados Perdidos", color="#718096", edgecolor="#2d3748")
 
-    for b in b1:
+    for b, tot in zip(b1, totals):
         h = b.get_height()
+        pct = (100.0 * h / tot) if tot > 0 else 100.0
         ax.annotate(
-            f"{h:.0f}/50\n(100%)",
+            f"{h:.0f}/{tot:.0f}\n({pct:.0f}%)",
             xy=(b.get_x() + b.get_width() / 2, h),
             xytext=(0, 3),
             textcoords="offset points",
@@ -247,7 +252,7 @@ def plot_verifier(data: dict):
     ax.set_ylabel("Número de Pedidos")
     ax.set_xticks(x)
     ax.set_xticklabels([LABELS[k] for k in keys])
-    ax.set_ylim(0, 68)
+    ax.set_ylim(0, max(totals + once + [50]) * 1.35)
     ax.legend(loc="upper center", ncol=3, framealpha=0.95)
     plt.savefig(CHARTS_DIR / "04_classificacao_verificador.png")
     plt.close()

@@ -215,6 +215,7 @@ class NaimiTrehelNode:
     # -----------------------------------------------------------------------
 
     def acquire(self, resource, request_id):
+        """Solicita e aguarda posse do token Naimi–Tréhel; retorna (tempo_espera_ms, fencing_token)."""
         start_mono = time.monotonic()
 
         if not SYNC_ENABLED:
@@ -265,6 +266,7 @@ class NaimiTrehelNode:
         return wait_ms, fence_val
 
     def release(self, resource, request_id):
+        """Libera seção crítica e envia token, fencing_token e dica de líder ao próximo da fila FIFO."""
         if not SYNC_ENABLED:
             self.log_event("RELEASE", request_id, "(SYNC_DISABLED)")
             return
@@ -498,6 +500,7 @@ class NaimiTrehelNode:
                     return 409, err_data
 
                 last_reason = err_data.get("reason", f"HTTP_{e.code}")
+                # Aplica cooldown de 4,0 s em HTTP 503 (ou erro de rede abaixo) para priorizar pares saudáveis
                 with self.state_lock:
                     if e.code == 503:
                         self.store_cooldown_until[target_url] = time.monotonic() + 4.0
@@ -579,6 +582,7 @@ class NaimiTrehelNode:
                     resource, request_id, c_id, effective_fence
                 )
             finally:
+                # Sempre encerra intervalo no Observer antes de liberar o mutex para nunca acusar falsa sobreposição
                 try:
                     self.notify_observer("END", request_id)
                     self.log_event(

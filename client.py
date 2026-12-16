@@ -109,6 +109,7 @@ def send_once(url: str, body: bytes, timeout_s: float) -> tuple[str, int, dict]:
 
 
 def execute_request_with_retries(seq: int) -> dict:
+    """Envia uma operação mantendo request_id idempotente e registra tentativas/resultado no Observer."""
     req_id = f"{CLIENT_ID}-{seq:03d}"
     body = json.dumps(
         {"resource": "R", "request_id": req_id, "client_id": CLIENT_ID}
@@ -183,6 +184,7 @@ def execute_request_with_retries(seq: int) -> dict:
             send_audit(final_rec)
             return final_rec
 
+        # Inclui respostas HTTP 200 com status="UNKNOWN" para nunca rebaixar indeterminado a NOT_APPLIED
         if "UNKNOWN" in outcome:
             saw_unknown = True
 

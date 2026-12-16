@@ -117,6 +117,7 @@ def atomic_rewrite_jsonl(path: str, entries: list[dict]) -> None:
 
 
 def append_jsonl(path: str, entries: list[dict]) -> None:
+    """Anexa entradas no WAL com fsync; sincroniza o diretório pai se o arquivo for novo."""
     if not entries:
         return
     is_new = not os.path.exists(path)
@@ -126,6 +127,7 @@ def append_jsonl(path: str, entries: list[dict]) -> None:
             f.write(line)
         f.flush()
         os.fsync(f.fileno())
+    # Garante durabilidade da entrada de diretório quando log.jsonl é criado pela 1ª vez
     if is_new:
         _fsync_dir(os.path.dirname(path))
 
@@ -303,6 +305,7 @@ class RaftStoreNode:
                         had_corrupt_tail = True
                         break
                 self.log = valid
+                # Remove cauda parcial/corrompida de crash antes de anexar novas entradas
                 if had_corrupt_tail:
                     atomic_rewrite_jsonl(self.log_path, valid)
             except Exception as e:
@@ -768,6 +771,7 @@ class RaftStoreNode:
         self._wakeup_all_replicators()
 
     def handle_request_vote(self, data: dict) -> dict:
+        """Processa RequestVote aplicando voto único por termo e restrição de log atualizado (Seção 5.4.1)."""
         term = int(data.get("term", 0))
         candidate_id = data.get("candidate_id")
         cand_last_idx = int(data.get("last_log_index", 0))
@@ -998,6 +1002,7 @@ class RaftStoreNode:
                 append_jsonl(self.log_path, to_append)
 
             if leader_commit > self.commit_index:
+                # Regra #5 da Figura 2 do Raft: limita avanço ao último índice verificado neste RPC
                 last_verified_idx = prev_idx + len(entries)
                 self.commit_index = min(leader_commit, last_verified_idx, len(self.log))
                 self._apply_committed_locked()
@@ -1174,6 +1179,7 @@ class RaftStoreNode:
                 }
                 self.log.append(new_entry)
                 append_jsonl(self.log_path, [new_entry])
+                # Contagem de referências impede que o timeout de um chamador remova waiter ainda aguardado
                 waiter = {"event": threading.Event(), "error": None, "result": None, "refs": 1}
                 self.pending_commits[entry_idx] = waiter
             else:
@@ -1261,6 +1267,7 @@ class RaftStoreNode:
         return 200, payload
 
     def handle_read(self, mode: str = "linearizable") -> tuple[int, dict]:
+        """Atende leituras linearizáveis (ReadIndex no líder com maioria) ou locais (possivelmente defasadas)."""
         if mode == "local":
             with self.lock:
                 return 200, {

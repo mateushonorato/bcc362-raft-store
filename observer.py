@@ -112,6 +112,7 @@ class ObserverHandler(BaseHTTPRequestHandler):
         ts = time.time()
 
         with lock:
+            # Garante exclusão mútua verificando sobreposição de intervalos BEGIN/END em active_entries
             current_count = len(active_entries)
             if event_type == "BEGIN":
                 active_entries.add((node_id, req_id))

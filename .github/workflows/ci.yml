@@ -1,0 +1,77 @@
+name: CI — Verificação de Integridade TP3
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clonar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Executar suíte de testes unitários e de integração
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Validar sintaxe do script Azure Swarm
+        run: bash -n azure/cluster.sh
+
+      - name: Validar configurações do Docker Compose e overlays
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.five-stores.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.ten-nodes.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.unequal.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.dashboard.yml config -q
+
+      - name: Validar links relativos em Markdown e proibir links file://
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          md_files = [
+              pathlib.Path("README.md"),
+              pathlib.Path("SLIDES_OUTLINE.md"),
+              pathlib.Path("GLOSSARY.md"),
+              pathlib.Path("AGENTS.md"),
+              *sorted(pathlib.Path("docs/adr").glob("*.md")),
+          ]
+          link_re = re.compile(r'(?:\[[^\]]*\]\(|src=")([^)#"\s]+)')
+          file_uri_re = re.compile(r'file://')
+          errors = []
+
+          for md in md_files:
+              if not md.exists():
+                  errors.append(f"Arquivo esperado ausente: {md}")
+                  continue
+              text = md.read_text(encoding="utf-8")
+              if file_uri_re.search(text):
+                  errors.append(f"{md}: contém link file:// proibido")
+              for target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  resolved = (md.parent / target).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{md}: destino inexistente '{target}'")
+
+          if errors:
+              for err in errors:
+                  print(f"ERRO: {err}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: {len(md_files)} arquivos Markdown validados sem links quebrados.")
+          PY
+
+      - name: Verificar ausência de segredos ou IPs públicos vazados
+        run: |
+          ! git grep -n -iE '7aab842b|796ead21|68\.211\.|BEGIN .*PRIVATE KEY' -- . ':!*.pdf' ':!.github/workflows/ci.yml'
