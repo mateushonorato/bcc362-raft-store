@@ -11,16 +11,16 @@
 1. **Capa:** Título do TP3, disciplina BCC362 (UFOP), integrantes, Trilha A (Sync Naimi–Tréhel A7 + Store Raft A4), Azure Multi-AZ (3 Zonas) e resumo das **33 rodadas (1.386 ops 1x)**.
 2. **Da Sincronização à Replicação (TP2 → TP3):** Separação estrita de responsabilidades entre Cluster Sync (exclusão mútua + fencing token) e Cluster Store (replicação + persistência + deduplicação). Diagrama completo da arquitetura.
 3. **Modelo de $R$ e Contrato de Confirmação:** Estrutura persistida de $R$ (`counter` + `history` com `request_id`, `term`, `log_index`, `fencing_token`), critério exato de `COMMITTED` (WAL `fsync` + maioria Raft + `commit_index` + aplicação) e tratamento de `UNKNOWN` (timeout, queda, partição ou perda de quórum).
-4. **Arquitetura Interna do Raft (`store.py`):** Papéis (`FOLLOWER`, `CANDIDATE`, `LEADER`), persistência atômica em `meta.json` e `log.jsonl`, eleição com restrição de log atualizado (Seção 5.4.1), fila não-bloqueante (`<= 0,35 s`), `NOOP` inicial (Seção 5.4.2) e threads replicadoras dedicadas por seguidor (`_peer_replicator_loop`).
+4. **Arquitetura Interna do Raft (`store.py`):** Papéis (`FOLLOWER`, `CANDIDATE`, `LEADER`), persistência durável em `meta.json` (`os.replace` atômico) e `log.jsonl` (`fsync` + reparo/truncamento atômico), eleição com restrição de log atualizado (Seção 5.4.1), fila não-bloqueante (`<= 0,35 s`), `NOOP` inicial (Seção 5.4.2) e threads replicadoras dedicadas por seguidor (`_peer_replicator_loop`).
 5. **Escrita, Redirecionamento 307 e Leituras:** Fluxo ponta a ponta em 5 etapas, descoberta do líder via `307 NOT_LEADER`, cooldown de `4,0 s` em timeout/TCP/HTTP `503` em `node.py`, e política de leitura (`?mode=linearizable` via `ReadIndex` vs. `?mode=local`, validada 3/3 na Azure com `R=5` defasado vs. `R=8` no líder e sincronização em `497 ms`).
-6. **Deduplicação Atômica e Fencing Tokens:** Deduplicação por `request_id` dentro de `apply_committed()` (evitando duplicidade em M2b/M3b após troca de líder) e proteção de *fencing* monotônico (`409 STALE_FENCING_TOKEN`), validada 3/3 na Azure (`4` válidas + `3/3` obsoletas bloqueadas).
+6. **Deduplicação Atômica e Fencing Tokens:** Deduplicação por `request_id` dentro de `_apply_committed_locked()` (evitando duplicidade em M2b/M3b após troca de líder) e proteção de *fencing* monotônico (`409 STALE_FENCING_TOKEN`), validada 3/3 na Azure (`4` válidas + `3/3` obsoletas bloqueadas).
 7. **Família de Falhas F2 — Os 3 Momentos no Store:**
    - **M1 (Sem op.):** Seguidor caído = `0,00 ms` de indisponibilidade (comprovado via sonda `ReadIndex` HTTP 200; catch-up `2.994 ms`) vs. Líder caído = `748,7 ms` médios entre AZs (`3.011 ms` catch-up).
    - **M2 (Pré-ACK):** `after_receive_before_append` (`3 reenvios, dedup=0`) vs. `after_commit_before_reply` (`5 reenvios, dedup=3 [1/rep]`).
    - **M3 (Durante replicação):** `during_replication rep=0` com flag atômica `replication_paused` garantindo entrada órfã e `TRUNCATE_CONFLICT` determinístico em **3/3 repetições**; `rep=1` validando restrição 5.4.1 + `NOOP` 5.4.2 + `dedup=3/3`.
 8. **Quórum, Omissão (F2) e Análise da Família F1:**
    - Perda de quórum (`f2_quorum_loss`, 1/3 viva): bloqueio seguro CP de escritas e `ReadIndex` (3/3), `7.458 ms` de indisponibilidade e `2.361 ms` de recuperação após retorno da 2ª réplica.
-   - Partição simétrica por omissão sem crash (`f2_omission_partition`, `set_omission`): `ReadIndex` retorna `503` no líder isolado (3/3), maioria elege novo líder em `716 ms` e líder antigo faz `STEP_DOWN` + trunca **16 entradas órfãs (`6+5+5`)** na reconciliação.
+   - Partição simétrica por omissão sem crash (`f2_omission_partition`, ação `set_omission` em `/admin/fault`): `ReadIndex` retorna `503` no líder isolado (3/3), maioria elege novo líder em `716 ms` e líder antigo faz `STEP_DOWN` + trunca **16 entradas órfãs (`6+5+5`)** na reconciliação.
    - Análise teórica da família não escolhida (F1 — Sync Naimi–Tréhel) e mitigação via fencing token.
 9. **Temporizadores, Hooks F2 e Verificador Oficial:** Tabela completa dos timeouts e limitações declaradas, documentação dos hooks em `/admin/fault` e as 4 categorias do `verifier.py` + convergência total.
 10. **Panorama Experimental (33 Rodadas — Azure):** KPIs consolidados (`1.386` ops 1x, `0` duplicatas/perdas, `0` violações de mutex, `100%` convergência) e tabela resumo dos 11 cenários (3x cada).
@@ -37,14 +37,14 @@
 
 1. **Minuto 0–2 — Operação Normal & Dashboard:**
    - Abrir o Dashboard web (`:8080`, Docker Compose local ou Azure Multi-AZ via `azure/cluster.sh`) mostrando a árvore Naimi–Tréhel + os 3 nós Raft (`store1`, `store2`, `store3`), com 1 `👑 LÍDER` e 2 `🔵 SEGUIDORES`.
-   - Disparar **Carga Normal (5 nós, 5 reqs)** no Dashboard e observar `R.counter` subindo até `25` com `overlap=0` e `Convergido`.
-   - Clicar em **✅ Verificar 4 Classes** mostrando `Aplicado 1x = 25`, `Duplicado = 0`, `Perdas = 0`.
+   - Disparar **📊 Carga Normal (1–5s)** no Dashboard (ou rodar 25 requisições pelos nós Sync) e observar `R.counter` subindo com `overlap=0` e `Convergido`.
+   - Clicar em **✅ Auditar 4 Classes** mostrando `Aplicado 1x`, `Duplicado = 0`, `Perdas = 0`.
 2. **Minuto 2–4 — F2 Momento 1 (Seguidor vs. Líder):**
-   - Derrubar um seguidor (`💀 Crash storeX`), disparar passos manuais no Sync (`⚡ Nó 2`, `⚡ Nó 4`) provando **0 ms de indisponibilidade**, depois clicar em `🔄 Reintegrar` e observar o catch-up automático.
-   - Clicar em **👑💀 Derrubar Líder** e observar a eleição em `< 1 s` para um novo termo e novo líder entre réplicas/zonas em tempo real.
+   - Derrubar um seguidor (`Derrubar storeX`), disparar passos manuais no Sync (`⚡ Nó 2`, `⚡ Nó 4`) provando **0 ms de indisponibilidade**, depois clicar em `🔄 Reintegrar storeX` e observar o catch-up automático.
+   - Clicar em **👑 Derrubar Líder** e observar a eleição em `< 1 s` para um novo termo e novo líder entre réplicas/zonas em tempo real.
 3. **Minuto 4–6 — F2 Momento 2b (Queda Pós-Commit / Pré-ACK) & M3a (Conflito de Log):**
-   - Selecionar `M2b: Crash pós-commit / pré-ACK (Dedup)`, clicar em **🪝 Armar Hook** e disparar um pedido (`⚡ Nó 1`). Mostrar a queda, eleição, reenvio do cliente e aumento de **Dedup Hits** com `R` mantendo integridade. Reintegrar o nó caído.
-   - No terminal, exibir [f2_m3_replication_conflict.log](results/logs_azure/f2_m3_replication_conflict.log) destacando `[TRUNCATE ] Resolvido conflito...` e `log_conflicts_resolved=1` em todas as 3 repetições da Azure.
+   - Selecionar `M2b: Crash pós-commit / pré-ACK (Dedup)`, clicar em **🪝 Armar no Líder** e disparar um pedido (`⚡ Nó 1`). Mostrar a queda, eleição, reenvio do cliente e aumento de **Dedup Hits** com `R` mantendo integridade. Reintegrar o nó caído.
+   - No terminal, exibir [f2_m3_replication_conflict.log](results/logs_azure/f2_m3_replication_conflict.log) destacando `[TRUNCATE   ] ... Resolvido conflito...` e os resultados em [metrics_tp3_azure.csv](results/metrics_tp3_azure.csv) (`log_conflicts_resolved=1` em todas as 3 repetições da Azure).
 4. **Minuto 6–8 — Fencing F1 & Verificador Final:**
-   - Clicar em **🛡️ Testar Fencing F1** mostrando o log `STALE_FENCING_TOKEN` (HTTP 409) e que `R.counter` não foi alterado.
-   - Rodar `✅ Verificar 4 Classes` finalizando com **100% de integridade e convergência** entre todas as réplicas.
+   - Clicar em **🛡️ Testar Fencing (F1)** mostrando o log `STALE_FENCING_TOKEN` (HTTP 409) e que `R.counter` não foi alterado.
+   - Rodar `✅ Auditar 4 Classes` finalizando com **100% de integridade e convergência** entre todas as réplicas.

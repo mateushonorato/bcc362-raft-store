@@ -458,9 +458,13 @@ class NaimiTrehelNode:
                 return 200, resp_data
 
             except urllib.error.HTTPError as e:
-                raw_body = e.read().decode("utf-8", errors="replace")
                 try:
-                    err_data = json.loads(raw_body) if raw_body else {}
+                    raw_body = e.read().decode("utf-8", errors="replace")
+                finally:
+                    e.close()
+                try:
+                    parsed = json.loads(raw_body) if raw_body else {}
+                    err_data = parsed if isinstance(parsed, dict) else {"raw": raw_body}
                 except json.JSONDecodeError:
                     err_data = {"raw": raw_body}
 
@@ -574,22 +578,23 @@ class NaimiTrehelNode:
                 http_code, store_resp = self.write_to_store(
                     resource, request_id, c_id, effective_fence
                 )
-
-                self.notify_observer("END", request_id)
-                self.log_event(
-                    "EXIT",
-                    request_id,
-                    f"| store_status={store_resp.get('status')} r={store_resp.get('r_value')}",
-                )
-                self.notify_dashboard("TOPOLOGY", {"in_cs": None})
-                self.notify_dashboard(
-                    "LOG",
-                    {
-                        "message": f"[{NODE_ID}] EXIT seção crítica ({request_id} -> {store_resp.get('status')})"
-                    },
-                )
             finally:
-                self.release(resource, request_id)
+                try:
+                    self.notify_observer("END", request_id)
+                    self.log_event(
+                        "EXIT",
+                        request_id,
+                        f"| store_status={store_resp.get('status')} r={store_resp.get('r_value')}",
+                    )
+                    self.notify_dashboard("TOPOLOGY", {"in_cs": None})
+                    self.notify_dashboard(
+                        "LOG",
+                        {
+                            "message": f"[{NODE_ID}] EXIT seção crítica ({request_id} -> {store_resp.get('status')})"
+                        },
+                    )
+                finally:
+                    self.release(resource, request_id)
 
             if http_code == 200 and store_resp.get("status") == "COMMITTED":
                 self.log_event(

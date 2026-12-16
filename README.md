@@ -30,9 +30,9 @@ flowchart LR
     end
 
     subgraph "Cluster Store (TP3 — Raft A4)"
-        S1["store1 :7001<br/>WAL + meta.json (fsync)"]
-        S2["store2 :7002<br/>WAL + meta.json (fsync)"]
-        S3["store3 :7003<br/>WAL + meta.json (fsync)"]
+        S1["store1 :7000 (host :7001)<br/>WAL + meta.json (fsync)"]
+        S2["store2 :7000 (host :7002)<br/>WAL + meta.json (fsync)"]
+        S3["store3 :7000 (host :7003)<br/>WAL + meta.json (fsync)"]
         S1 <-->|"RequestVote / AppendEntries"| S2
         S2 <-->|"RequestVote / AppendEntries"| S3
         S1 <-->|"RequestVote / AppendEntries"| S3
@@ -62,7 +62,7 @@ O módulo [store.py](store.py) implementa o consenso Raft (Ongaro & Ousterhout, 
 
 - **Persistência Durável (WAL antes dos RPCs):** Cada réplica mantém em `{DATA_DIR}/{STORE_ID}/`:
   - `meta.json`: `current_term` e `voted_for`, gravados atomicamente via arquivo temporário + `flush()` + `os.fsync()` + `os.replace()`.
-  - `log.jsonl`: log replicado 1-indexado contendo entradas `WRITE` e `NOOP`, persistido com `flush()` + `os.fsync()` antes de responder a `AppendEntries`, iniciar replicação no líder ou confirmar `COMMITTED`. Truncamentos por conflito reescrevem o log atomicamente.
+  - `log.jsonl`: log replicado 1-indexado contendo entradas `WRITE` e `NOOP`, persistido com `flush()` + `os.fsync()` (incluindo `fsync` do diretório ao criar o arquivo) antes de responder a `AppendEntries`, iniciar replicação no líder ou confirmar `COMMITTED`. Truncamentos por conflito e reparos de cauda parcial pós-crash no startup reescrevem o log atomicamente (`atomic_rewrite_jsonl()`).
 - **Eleição Segura e Restrição de Log Atualizado (Seção 5.4.1):**
   - `RequestVote` (`POST /raft/request_vote`) rejeita candidatos com `term < current_term`, garante no máximo 1 voto por termo e exige que o log do candidato seja ao menos tão atualizado quanto o do votante: `(cand_last_term > my_last_term) or (cand_last_term == my_last_term and cand_last_idx >= my_last_idx)`.
   - Ao vencer a eleição, o novo líder anexa imediatamente uma entrada **`NOOP`** no termo atual (Seção 5.4.2) para estabelecer autoridade e permitir o commit de entradas de termos anteriores já presentes na maioria.
@@ -72,8 +72,8 @@ O módulo [store.py](store.py) implementa o consenso Raft (Ongaro & Ousterhout, 
   - `AppendEntries` (`POST /raft/append_entries`) implementa *fast backup* (`conflict_index`, `conflict_term`), truncando entradas conflitantes não-commitadas (`TRUNCATE_CONFLICT`) quando uma réplica antiga com entradas órfãs se reintegra.
   - `commit_index` só avança no líder para entradas do `current_term` replicadas em $\ge \lfloor N/2 \rfloor + 1$ réplicas.
 - **Máquina de Estados Determinística, Deduplicação Atômica e Fencing:**
-  - `apply_committed()` processa `log[1..commit_index]` em ordem estrita e atualiza `counter`, `history` e `applied_requests`.
-  - **Deduplicação atômica no caminho de atualização de $R$:** se `request_id` já consta em `applied_requests` (tanto no *fast-path* do líder quanto dentro de `apply_committed()`, caso uma entrada reenviada apareça em outro índice/termo), $R$ **não é incrementado novamente**, `dedup_hits` é incrementado e o resultado original é devolvido com `deduplicated=True`.
+  - `_apply_committed_locked()` processa `log[1..commit_index]` em ordem estrita e atualiza `counter`, `history` e `applied_requests`.
+  - **Deduplicação atômica no caminho de atualização de $R$:** se `request_id` já consta em `applied_requests` (tanto no *fast-path* do líder quanto dentro de `_apply_committed_locked()`, caso uma entrada reenviada apareça em outro índice/termo), $R$ **não é incrementado novamente**, `dedup_hits` é incrementado e o resultado original é devolvido com `deduplicated=True`.
   - **Proteção de Fencing:** se um pedido inédito chegar com `fencing_token < max_fencing_token`, é rejeitado com **HTTP `409 STALE_FENCING_TOKEN`** sem alterar $R$. Reenvios idempotentes de um `request_id` já aplicado continuam retornando `COMMITTED (deduplicated=True)`.
 - **Leituras (`GET /store/read?mode=linearizable|local`):**
   - `linearizable` (padrão): aceito apenas no líder após confirmação de quórum via rodada de `AppendEntries` (*ReadIndex*, Seção 8 do paper).
@@ -94,7 +94,7 @@ O módulo [store.py](store.py) implementa o consenso Raft (Ongaro & Ousterhout, 
 | `HEARTBEAT_INTERVAL_MS` | `120 ms` | Intervalo de heartbeats `AppendEntries` do líder | Valores muito baixos aumentam tráfego ocioso; valores altos atrasam detecção de reintegração |
 | `ELECTION_TIMEOUT_MIN_MS` / `MAX_MS` | `450–900 ms` | Janela aleatória para disparo de `RequestVote` | Deve ser $> 3 \times \text{HEARTBEAT}$ para evitar eleições espúrias sob jitter de rede (ex.: VXLAN na nuvem) |
 | `RPC_TIMEOUT_MS` | `300 ms` | Timeout de cada chamada RPC interna do Raft | Em redes com RTT alto pode exigir ajuste proporcional para não descartar votos/ACKs válidos |
-| `STORE_COMMIT_TIMEOUT_S` | `4.0 s` | Prazo máximo no líder para confirmar maioria | Em perda de quórum, libera o handler retornando `503 UNKNOWN` antes de prender indefinidamente o Sync |
+| `STORE_COMMIT_TIMEOUT_S` | `4.0 s` | Prazo máximo no líder para confirmar maioria | Em perda de quórum, libera o handler retornando `503 UNKNOWN` antes de prender indefinidamente (obs.: `node.py` usa timeout HTTP de `2.0 s` por tentativa dentro do orçamento `STORE_WRITE_TIMEOUT`) |
 | `STORE_WRITE_TIMEOUT` | `4.5 s` | Orçamento do nó Sync para escrever no Store | Garante que o nó Sync sempre execute `release()` no `finally` mesmo com Store indisponível |
 | `CLIENT_TIMEOUT` | `8.0 s` | Timeout HTTP por tentativa do cliente | Permite detectar resposta lenta/perdida e disparar reenvios com o mesmo `request_id` |
 | `CLIENT_MAX_RETRIES` | `12` (`14` no benchmark) | Máximo de reenvios idempotentes por pedido | Se uma indisponibilidade ultrapassar toda a janela de backoff (~25s), o pedido encerra como `UNKNOWN` |
@@ -124,16 +124,16 @@ A família principal experimentada foi **F2 (Cluster Store)**, pois o foco do TP
 2. **Momento 2 (Com pedido aguardando autorização):** o `REQUEST` em trânsito ou na `next_queue` do nó caído é perdido; sem protocolo de eleição/regeneração de token e reconstrução de árvore acíclica, os demais nós permanecem bloqueados (**bloqueio seguro** preservando exclusão mútua, em vez de violar *safety*).
 3. **Momento 3 (Durante a seção crítica acessando o Store):** se o portador do token cair dentro da SC, o token único do Naimi–Tréhel se perde (exigindo algoritmo de detecção + regeneração de token único com nova época). Além disso, se um nó Sync sofrer apenas uma **pausa longa (timeout falso)** enquanto outro processo recebe um novo token, uma **escrita atrasada** do processo antigo poderia corromper $R$.
 
-Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção explícita por Fencing Token monotônico**: cada entrada na SC recebe um `fencing_token` crescente; no experimento `f1_fencing_validation` (e no botão **"🛡️ Testar Fencing F1"** do Dashboard), demonstramos que uma escrita atrasada tentando usar `fencing_token = 1` após o Store já ter registrado `max_fencing_token = 3` é imediatamente bloqueada com **HTTP `409 STALE_FENCING_TOKEN`**, mantendo $R$ íntegro.
+Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção explícita por Fencing Token monotônico**: cada entrada na SC recebe um `fencing_token` crescente; no experimento `f1_fencing_validation` (e no botão **"🛡️ Testar Fencing (F1)"** do Dashboard), demonstramos que uma escrita atrasada tentando usar `fencing_token = 1` após o Store já ter registrado `max_fencing_token = 3` é imediatamente bloqueada com **HTTP `409 STALE_FENCING_TOKEN`**, mantendo $R$ íntegro.
 
 ---
 
-## 5. Dependências, Versões Fixadas e Estrutura do Repositório
+## 5. Dependências, Ambiente Verificado e Estrutura do Repositório
 
 ### Dependências e Versões Verificadas
-- **Runtime dos Contêineres:** `python:3.12-alpine` (`Python 3.12.16`, utilizando exclusivamente bibliotecas padrão: `http.server`, `http.client`, `urllib`, `threading`, `queue`, `socket`, `signal`, `json`, `os`, `time`, `concurrent.futures`).
-- **Dashboard Web (`dashboard/Dockerfile`):** `fastapi 0.166.0`, `uvicorn 0.56.0`, `websockets 17.4`, `docker-cli`, `docker-cli-compose`.
-- **Host / Orquestração e Gráficos:** `Python 3.14.10`, `Docker 29.10.1`, `Docker Compose 5.8.1`, `matplotlib 3.11.2`, `numpy 2.5.5`.
+- **Runtime dos Contêineres (`Dockerfile`):** `python:3.12-alpine` (utilizando exclusivamente bibliotecas padrão: `http.server`, `http.client`, `urllib`, `threading`, `queue`, `socket`, `signal`, `json`, `os`, `time`, `concurrent.futures`).
+- **Dashboard Web (`dashboard/Dockerfile`):** `python:3.12-alpine` com `fastapi`, `uvicorn` e `websockets` (instalados via `pip install --no-cache-dir` sem pinagem explícita de versão no Dockerfile), além de `docker-cli` e `docker-cli-compose`.
+- **Host / Orquestração e Gráficos:** `Python 3.14.10`, `Docker 29.10.2`, `Docker Compose 5.8.1`, `matplotlib 3.11.2`, `numpy 2.5.5`.
 
 ### Arquivos do Projeto
 ```text
@@ -144,7 +144,7 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ├── observer.py                     # Verificador passivo de exclusão mútua (BEGIN/END) e consolidador /audit/report
 ├── verifier.py                     # Verificador oficial das 4 classes, perdas confirmadas e convergência de réplicas
 ├── collect_metrics_tp3.py          # Orquestrador de benchmarks Local e Azure Swarm Multi-AZ (11 cenários × 3 reps)
-├── tests/test_raft.py              # Suíte de testes unitários e de integração local Raft + Verificador
+├── tests/                          # Suíte unittest (test_raft.py + test_sync_client_observer.py)
 ├── dashboard/                      # Dashboard Web em tempo real (Sync Naimi–Tréhel + Store Raft + Controles F2/F1)
 ├── results/
 │   ├── generate_charts_tp3.py      # Script gerador dos 5 gráficos científicos em 300 DPI
@@ -167,7 +167,7 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ├── docker-stack.dashboard.yml      # Stack Swarm do Dashboard Web (:8080)
 ├── azure/
 │   └── cluster.sh                  # Automação Multi-AZ na Azure (deploy, start, stop, verify, destroy)
-├── SLIDES_OUTLINE.md               # Roteiro completo dos 13 slides + script da demonstração de 8 minutos
+├── SLIDES_OUTLINE.md               # Roteiro completo dos 16 slides + script da demonstração de 8 minutos
 └── README.md                       # Documentação completa do TP3
 ```
 
@@ -345,7 +345,7 @@ Todos os **11 cenários** foram executados com **3 repetições independentes** 
 4. **Momento 3 Determinístico (`M3a confl = 3/3` e `M3b dedup = 3/3`):** Após corrigir a condição de corrida em `store.py` (flag atômica `replication_paused` sob `self.lock` durante o hook `during_replication`), `f2_m3_replication_conflict` reproduziu de forma **100% determinística** a entrada órfã e o truncamento de conflito na reintegração (`log_conflicts_resolved = 1` em 3/3 reps, `dedup = 0`), enquanto `f2_m3_replication_partial` (`replicate_to_n=1`) validou a restrição da Seção 5.4.1 e o commit via `NOOP` (Seção 5.4.2) com `dedup_hits = 3/3`.
 5. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`):** Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **715,97 ms** médios e o *cooldown* em HTTP `503` em `node.py` redirecionou o Sync ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`6 + 5 + 5`), convergindo perfeitamente para $R=50$.
 6. **Leitura Linearizável vs. Local (`f2_read_consistency_validation`) e Perda de Quórum (`f2_quorum_loss`):** Ao isolar um seguidor após 5 commits enquanto a maioria avançava até $R=8$, a leitura `?mode=local` no seguidor devolveu dado defasado (`counter=5`, `may_be_stale=True`) enquanto `?mode=linearizable` no líder devolveu `counter=8` em **3/3 reps** (catch-up médio de **497,44 ms** após o reparo). Já em `f2_quorum_loss`, com 2/3 réplicas caídas, leituras linearizáveis e novas escritas foram bloqueadas com segurança (`linearizable_blocked_no_quorum = True` em **3/3 reps**) enquanto `?mode=local` seguiu respondendo; restaurada a 2ª réplica, o quórum recuperou em **2.360,78 ms** médios e a 3ª réplica sincronizou em **3.190,67 ms** (cronometragem corrigida a partir do reinício da 3ª réplica).
-7. **Comparação Local (Single-Host) vs. Nuvem Azure Multi-AZ:** Como mostra o Gráfico 5 (`05_local_vs_azure_multiaz.png`), a latência mediana `p50` aumentou de `~14–19 ms` (local) para `~35–47 ms` (Azure Multi-AZ) devido ao túnel VXLAN inter-AZ (`0,87–1,21 ms` RTT) e ao `fsync` em disco gerenciado `StandardSSD_LRS`. A recuperação de líder permaneceu equivalente (`~442–749 ms`, dominada pelo `ELECTION_TIMEOUT` de `450–900 ms`), e o *catch-up* pós-crash passou de `~1,5–2,4 s` (restart local Compose) para `~2,7–3,2 s` (reagendamento distribuído pelo Docker Swarm via `docker service update --force`).
+7. **Comparação Local (Single-Host) vs. Nuvem Azure Multi-AZ:** Como mostra o Gráfico 5 (`05_local_vs_azure_multiaz.png`), nos cenários de 50 requisições a latência mediana média por cenário (`p50`) passou de `~13,6–19,0 ms` no ambiente local (`12,89–23,66 ms` por execução em `metrics_tp3_local.csv`) para `~35,1–47,4 ms` na Azure Multi-AZ (`~22,0–22,7 ms` médios nos micro-cenários de leitura e fencing) devido ao túnel VXLAN inter-AZ (`0,87–1,21 ms` RTT) e ao `fsync` em disco gerenciado `StandardSSD_LRS`. A recuperação de líder permaneceu equivalente (`~442–749 ms` médios na Azure vs. `~523–817 ms` nas quedas simples locais, dominada pelo `ELECTION_TIMEOUT` de `450–900 ms`), e o *catch-up* pós-crash de 1 réplica passou de `~1,54–2,40 s` médios no restart local Compose (ou `~3,42 s` após restauração em `f2_quorum_loss`) para `~2,73–3,19 s` no reagendamento distribuído pelo Docker Swarm (`docker service update --force`; `~2,09 s` após reparo de partição em `f2_omission_partition`).
 
 ---
 
@@ -361,7 +361,7 @@ Todos os **11 cenários** foram executados com **3 repetições independentes** 
 4. **Como distinguir pedido perdido de resposta perdida?**  
    Do ponto de vista do cliente após um timeout (`UNKNOWN`), **não é possível distinguir** pela rede se o pacote caiu antes de chegar ao WAL (M2a) ou se a resposta `COMMITTED` se perdeu após o commit (M2b). Por isso o cliente reenvia mantendo o mesmo `request_id`, deixando para a camada de atualização atômica do Store a distinção exata via histórico `applied_requests`.
 5. **O que impede um pedido repetido de produzir dois efeitos?**  
-   A **deduplicação atômica por `request_id` dentro da máquina de estados `apply_committed()`** (e no *fast-path* de entradas já aplicadas). Mesmo que um pedido chegue múltiplas vezes por reenvio ou apareça em índices distintos de termos diferentes, `request_id in applied_requests` impede um segundo incremento em `counter`, retornando o resultado original (`deduplicated=True`).
+   A **deduplicação atômica por `request_id` dentro da máquina de estados `_apply_committed_locked()`** (e no *fast-path* de entradas já aplicadas). Mesmo que um pedido chegue múltiplas vezes por reenvio ou apareça em índices distintos de termos diferentes, `request_id in applied_requests` impede um segundo incremento em `counter`, retornando o resultado original (`deduplicated=True`).
 6. **Quem está autorizado a escrever após a troca de líder?**  
    Apenas o **novo líder eleito com maioria de votos no novo `term`**, cuja eleição é restringida pelo log mais atualizado. Se o antigo líder ainda estiver ativo em uma partição minoritária, ele nunca alcança maioria em `AppendEntries` (não consegue avançar `commit_index`), e assim que recebe qualquer RPC com `term` maior faz `STEP_DOWN` para `FOLLOWER`. Na camada do Cluster Sync, o **fencing token** monotônico rejeita também escritas atrasadas vindas de processos Sync obsoletos (`409 STALE_FENCING_TOKEN`).
 7. **Qual é o efeito de perder uma réplica, o primário ou a maioria?**  

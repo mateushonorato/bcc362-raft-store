@@ -255,6 +255,208 @@ class TestRaftUnit(unittest.TestCase):
         self.assertFalse(bad_rep["passed"])
         self.assertEqual(bad_rep["classification_counts"]["applied_multiple"], 1)
 
+    def test_load_persisted_state_repairs_corrupt_wal_tail(self):
+        from store import append_jsonl
+
+        node1 = self._make_node("store1")
+        e1 = {"index": 1, "term": 1, "type": "NOOP"}
+        e2 = {"index": 2, "term": 1, "type": "WRITE", "request_id": "r-002", "fencing_token": 1}
+        append_jsonl(node1.log_path, [e1, e2])
+
+        # Simula queda abrupta no meio de uma escrita JSON (sem newline final)
+        with open(node1.log_path, "ab") as f:
+            f.write(b'{"index": 3, "term": 1, "type": "WR')
+
+        # Ao reiniciar, recupera 2 entradas e repara a cauda corrompida no disco
+        node_a = self._make_node("store1")
+        self.assertEqual(len(node_a.log), 2)
+
+        # Nova entrada anexada no termo seguinte precisa sobreviver a outro restart
+        resp = node_a.handle_append_entries(
+            {
+                "term": 2,
+                "leader_id": "store2",
+                "prev_log_index": 2,
+                "prev_log_term": 1,
+                "entries": [
+                    {"index": 3, "term": 2, "type": "WRITE", "request_id": "r-003", "fencing_token": 2}
+                ],
+                "leader_commit": 3,
+            }
+        )
+        self.assertTrue(resp["success"])
+
+        node_b = self._make_node("store1")
+        self.assertEqual(len(node_b.log), 3)
+        self.assertEqual(node_b.log[2]["request_id"], "r-003")
+
+    def test_append_entries_does_not_advance_commit_beyond_last_verified_entry(self):
+        from store import atomic_rewrite_jsonl
+
+        node = self._make_node("store1")
+        node.current_term = 1
+        node.log = [
+            {"index": 1, "term": 1, "type": "NOOP"},
+            {"index": 2, "term": 1, "type": "WRITE", "request_id": "ok-1", "fencing_token": 1},
+            {"index": 3, "term": 1, "type": "WRITE", "request_id": "unverified-3", "fencing_token": 2},
+        ]
+        atomic_rewrite_jsonl(node.log_path, node.log)
+        node.commit_index = 2
+        node._apply_committed_locked()
+        self.assertEqual(node.counter, 1)
+
+        # Heartbeat vazio com prev_log_index=2 e leader_commit=3 não deve commitar índice 3 não verificado
+        resp = node.handle_append_entries(
+            {
+                "term": 2,
+                "leader_id": "store2",
+                "prev_log_index": 2,
+                "prev_log_term": 1,
+                "entries": [],
+                "leader_commit": 3,
+            }
+        )
+        self.assertTrue(resp["success"])
+        self.assertEqual(node.commit_index, 2)
+        self.assertEqual(node.counter, 1)
+
+    def test_shared_pending_commit_waiter_survives_earlier_caller_timeout(self):
+        node = self._make_node("store1")
+        node.role = "LEADER"
+        node.leader_id = "store1"
+        node.current_term = 1
+        node.commit_timeout_s = 0.12
+
+        res1: list[tuple[int, dict]] = []
+        res2: list[tuple[int, dict]] = []
+
+        t1 = threading.Thread(
+            target=lambda: res1.append(
+                node.handle_write({"request_id": "dup-waiter-1", "client_id": "c1", "fencing_token": 1})
+            ),
+            daemon=True,
+        )
+        t1.start()
+
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            with node.lock:
+                if 1 in node.pending_commits:
+                    break
+            time.sleep(0.01)
+
+        # Segundo chamador (retry do mesmo request_id) entra com orçamento maior antes de t1 expirar
+        with node.lock:
+            node.commit_timeout_s = 0.8
+
+        t2 = threading.Thread(
+            target=lambda: res2.append(
+                node.handle_write({"request_id": "dup-waiter-1", "client_id": "c1", "fencing_token": 1})
+            ),
+            daemon=True,
+        )
+        t2.start()
+
+        t1.join(timeout=2.0)
+        self.assertEqual(len(res1), 1)
+        self.assertEqual(res1[0][0], 503)
+
+        # Maioria replica depois que t1 já expirou -> t2 ainda precisa receber 200 COMMITTED
+        with node.lock:
+            node.match_index["store2"] = 1
+            node._advance_commit_index_locked()
+
+        t2.join(timeout=2.0)
+        self.assertEqual(len(res2), 1)
+        self.assertEqual(res2[0][0], 200)
+        self.assertEqual(res2[0][1]["status"], "COMMITTED")
+        self.assertEqual(res2[0][1]["r_value"], 1)
+
+    def test_figure8_leader_does_not_commit_prior_term_entry_before_current_term_noop(self):
+        node = self._make_node("store1")
+        node.role = "LEADER"
+        node.leader_id = "store1"
+        node.current_term = 2
+        node.log = [
+            {"index": 1, "term": 1, "type": "WRITE", "request_id": "old-term-1", "fencing_token": 1},
+            {"index": 2, "term": 2, "type": "NOOP"},
+        ]
+
+        # Maioria possui índice 1 (termo anterior = 1), mas NÃO o NOOP do termo atual (2)
+        with node.lock:
+            node.match_index["store2"] = 1
+            node._advance_commit_index_locked()
+        self.assertEqual(node.commit_index, 0)
+        self.assertEqual(node.counter, 0)
+
+        # Quando NOOP do termo 2 atinge maioria, ambas entradas commitam (1 -> R=1)
+        with node.lock:
+            node.match_index["store2"] = 2
+            node._advance_commit_index_locked()
+        self.assertEqual(node.commit_index, 2)
+        self.assertEqual(node.last_applied, 2)
+        self.assertEqual(node.counter, 1)
+
+    def test_verifier_prefers_higher_term_and_avoids_false_loss_without_quorum(self):
+        obs = {"overlap_events": 0, "max_concurrent": 1, "total_completed": 5}
+        audit = {
+            "final_by_request": {
+                f"c1-{i:03d}": {"outcome": "COMMITTED", "attempts": 1, "latency_ms": 10.0}
+                for i in range(1, 6)
+            },
+            "attempts": [],
+        }
+        hist_old = [{"request_id": f"c1-{i:03d}"} for i in range(1, 3)]
+        hist_new = [{"request_id": f"c1-{i:03d}"} for i in range(1, 6)]
+        replicas = {
+            "store1": {
+                "store_id": "store1",
+                "role": "LEADER",
+                "term": 1,
+                "commit_index": 3,
+                "last_applied": 3,
+                "counter": 2,
+                "history": hist_old,
+            },
+            "store2": {
+                "store_id": "store2",
+                "role": "FOLLOWER",
+                "term": 3,
+                "commit_index": 7,
+                "last_applied": 7,
+                "counter": 5,
+                "history": hist_new,
+            },
+        }
+        rep = verify_from_snapshots(obs, audit, replicas, total_cluster_replicas=3, require_convergence=False)
+        self.assertEqual(rep["authoritative_store"], "store2")
+        self.assertEqual(rep["r_counter"], 5)
+        self.assertEqual(rep["lost_confirmed_count"], 0)
+        self.assertTrue(rep["passed"])
+
+        # Com apenas 1/3 viva (sem quórum) e seguidor atrasado (R=0), pedido COMMITTED não deve acusar perda confirmada
+        minority = {
+            "store3": {
+                "store_id": "store3",
+                "role": "FOLLOWER",
+                "term": 2,
+                "commit_index": 0,
+                "last_applied": 0,
+                "counter": 0,
+                "history": [],
+            }
+        }
+        rep_min = verify_from_snapshots(
+            obs,
+            {"final_by_request": {"c1-001": {"outcome": "COMMITTED", "attempts": 1, "latency_ms": 10.0}}, "attempts": []},
+            minority,
+            total_cluster_replicas=3,
+            require_convergence=False,
+        )
+        self.assertFalse(rep_min["quorum_readable"])
+        self.assertEqual(rep_min["lost_confirmed_count"], 0)
+        self.assertEqual(rep_min["classification_counts"]["unknown"], 1)
+
 
 class TestRaftLocalClusterIntegration(unittest.TestCase):
     def setUp(self):
@@ -575,6 +777,160 @@ class TestRaftLocalClusterIntegration(unittest.TestCase):
                 break
             time.sleep(0.08)
         self.assertTrue(conv)
+
+
+class TestRaftFiveReplicaClusterIntegration(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="raft_cluster5_")
+        self.servers: dict[str, ThreadingHTTPServer] = {}
+        self.nodes: dict[str, RaftStoreNode] = {}
+        self.threads: dict[str, threading.Thread] = {}
+        raw_servers = {}
+        self.peers = {}
+        for i in range(1, 6):
+            sid = f"store{i}"
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: None)
+            raw_servers[sid] = (srv, srv.server_address[1])
+            self.peers[sid] = f"http://127.0.0.1:{srv.server_address[1]}"
+        for sid, (srv, port) in raw_servers.items():
+            self._start_node(sid, port, existing_server=srv)
+
+    def _start_node(self, sid: str, port: int, existing_server=None):
+        node = RaftStoreNode(
+            store_id=sid,
+            port=port,
+            data_dir=self.tmpdir,
+            peers=self.peers,
+            dashboard_url="",
+            heartbeat_ms=50,
+            election_min_ms=170,
+            election_max_ms=320,
+            rpc_timeout_ms=200,
+            commit_timeout_s=0.9,
+        )
+        handler = make_store_handler(node)
+        srv = existing_server if existing_server is not None else ThreadingHTTPServer(("127.0.0.1", port), handler)
+        if existing_server is not None:
+            srv.RequestHandlerClass = handler
+        node.start()
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.nodes[sid] = node
+        self.servers[sid] = srv
+        self.threads[sid] = t
+
+    def _stop_node(self, sid: str):
+        node = self.nodes.pop(sid, None)
+        srv = self.servers.pop(sid, None)
+        if node:
+            node.stop()
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+
+    def tearDown(self):
+        for sid in list(self.nodes.keys()):
+            self._stop_node(sid)
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _wait_leader(self, exclude: set[str] | None = None, timeout: float = 4.5) -> str:
+        exclude = exclude or set()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            leaders = []
+            for sid, url in self.peers.items():
+                if sid in exclude or sid not in self.nodes:
+                    continue
+                code, st = _get_json(f"{url}/store/status", timeout=0.4)
+                if code == 200 and st.get("role") == "LEADER":
+                    leaders.append((st.get("term", 0), sid))
+            if leaders:
+                leaders.sort(reverse=True)
+                return leaders[0][1]
+            time.sleep(0.05)
+        self.fail("Nenhum líder eleito no cluster de 5 réplicas")
+
+    def test_five_replica_quorum_tolerates_two_failures_and_blocks_on_three(self):
+        leader = self._wait_leader()
+        followers = [s for s in self.peers if s != leader]
+
+        code1, w1 = _post_json(
+            f"{self.peers[leader]}/store/write",
+            {"request_id": "5r-001", "client_id": "c1", "sync_node": "node1", "fencing_token": 1},
+        )
+        self.assertEqual(code1, 200)
+        self.assertEqual(w1["r_value"], 1)
+
+        # Derruba 2 seguidores (3/5 vivas = maioria mantida)
+        f_a, f_b, f_c = followers[0], followers[1], followers[2]
+        port_a = self.servers[f_a].server_address[1]
+        port_b = self.servers[f_b].server_address[1]
+        port_c = self.servers[f_c].server_address[1]
+        self._stop_node(f_a)
+        self._stop_node(f_b)
+
+        code2, w2 = _post_json(
+            f"{self.peers[leader]}/store/write",
+            {"request_id": "5r-002", "client_id": "c1", "sync_node": "node1", "fencing_token": 2},
+        )
+        self.assertEqual(code2, 200)
+        self.assertEqual(w2["r_value"], 2)
+
+        code_r, rd2 = _get_json(f"{self.peers[leader]}/store/read?mode=linearizable")
+        self.assertEqual(code_r, 200)
+        self.assertEqual(rd2["counter"], 2)
+
+        # Derruba 3ª réplica (2/5 vivas = perda de quórum)
+        self._stop_node(f_c)
+        code_rd_fail, _ = _get_json(f"{self.peers[leader]}/store/read?mode=linearizable")
+        self.assertEqual(code_rd_fail, 503)
+
+        code_wr_fail, w_fail = _post_json(
+            f"{self.peers[leader]}/store/write",
+            {"request_id": "5r-003", "client_id": "c1", "sync_node": "node1", "fencing_token": 3},
+        )
+        self.assertEqual(code_wr_fail, 503)
+        self.assertEqual(w_fail["status"], "UNKNOWN")
+
+        # Confirma R=2 ainda inalterado durante perda de quórum
+        code_rd_loc, rd_loc = _get_json(f"{self.peers[leader]}/store/read?mode=local")
+        self.assertEqual(code_rd_loc, 200)
+        self.assertEqual(rd_loc["counter"], 2)
+
+        # Religa todas as 3 réplicas paradas (5/5 vivas), reenvia o pedido UNKNOWN (5r-003)
+        # e valida recuperação + convergência total
+        self._start_node(f_a, port_a)
+        self._start_node(f_b, port_b)
+        self._start_node(f_c, port_c)
+
+        resumed_leader = self._wait_leader(timeout=5.0)
+        code_retry, w_retry = _post_json(
+            f"{self.peers[resumed_leader]}/store/write",
+            {"request_id": "5r-003", "client_id": "c1", "sync_node": "node1", "fencing_token": 3},
+        )
+        self.assertEqual(code_retry, 200)
+        self.assertEqual(w_retry["r_value"], 3)
+
+        code3, w3 = _post_json(
+            f"{self.peers[resumed_leader]}/store/write",
+            {"request_id": "5r-004", "client_id": "c1", "sync_node": "node1", "fencing_token": 4},
+        )
+        self.assertEqual(code3, 200)
+        self.assertEqual(w3["r_value"], 4)
+
+        deadline = time.monotonic() + 4.0
+        converged = False
+        while time.monotonic() < deadline:
+            states = [_get_json(f"{self.peers[sid]}/store/state")[1] for sid in self.peers]
+            if (
+                len(states) == 5
+                and all(s["counter"] == 4 for s in states)
+                and len({(len(s["log"]), s["commit_index"]) for s in states}) == 1
+            ):
+                converged = True
+                break
+            time.sleep(0.08)
+        self.assertTrue(converged)
 
 
 if __name__ == "__main__":

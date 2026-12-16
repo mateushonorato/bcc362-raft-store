@@ -87,9 +87,13 @@ def send_once(url: str, body: bytes, timeout_s: float) -> tuple[str, int, dict]:
                 return "COMMITTED", 200, data
             return data.get("status", "UNKNOWN"), resp.status, data
     except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", errors="replace")
         try:
-            data = json.loads(raw) if raw else {}
+            raw = e.read().decode("utf-8", errors="replace")
+        finally:
+            e.close()
+        try:
+            parsed = json.loads(raw) if raw else {}
+            data = parsed if isinstance(parsed, dict) else {"raw": raw}
         except json.JSONDecodeError:
             data = {"raw": raw}
         if e.code == 409:
@@ -179,7 +183,7 @@ def execute_request_with_retries(seq: int) -> dict:
             send_audit(final_rec)
             return final_rec
 
-        if outcome in ("UNKNOWN_HTTP", "UNKNOWN_TIMEOUT"):
+        if "UNKNOWN" in outcome:
             saw_unknown = True
 
         print(

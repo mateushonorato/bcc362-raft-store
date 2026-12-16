@@ -119,12 +119,15 @@ def atomic_rewrite_jsonl(path: str, entries: list[dict]) -> None:
 def append_jsonl(path: str, entries: list[dict]) -> None:
     if not entries:
         return
+    is_new = not os.path.exists(path)
     with open(path, "ab") as f:
         for entry in entries:
             line = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
             f.write(line)
         f.flush()
         os.fsync(f.fileno())
+    if is_new:
+        _fsync_dir(os.path.dirname(path))
 
 
 # ---------------------------------------------------------------------------
@@ -273,18 +276,23 @@ class RaftStoreNode:
 
         if os.path.exists(self.log_path):
             loaded: list[dict] = []
+            had_corrupt_tail = False
             try:
-                with open(self.log_path, "r", encoding="utf-8") as f:
-                    for raw_line in f:
-                        line = raw_line.strip()
-                        if not line:
-                            continue
-                        try:
-                            entry = json.loads(line)
-                            loaded.append(entry)
-                        except json.JSONDecodeError:
-                            # Proteção contra linha parcial no fim após queda abrupta
-                            break
+                with open(self.log_path, "rb") as f:
+                    raw_bytes = f.read()
+                if raw_bytes and not raw_bytes.endswith(b"\n"):
+                    had_corrupt_tail = True
+                for raw_line in raw_bytes.decode("utf-8", errors="replace").splitlines():
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        entry = json.loads(line)
+                        loaded.append(entry)
+                    except json.JSONDecodeError:
+                        # Proteção contra linha parcial no fim após queda abrupta
+                        had_corrupt_tail = True
+                        break
                 # Garante coerência 1-based sequencial
                 valid: list[dict] = []
                 for expected_idx, entry in enumerate(loaded, start=1):
@@ -292,8 +300,11 @@ class RaftStoreNode:
                         entry["index"] = expected_idx
                         valid.append(entry)
                     else:
+                        had_corrupt_tail = True
                         break
                 self.log = valid
+                if had_corrupt_tail:
+                    atomic_rewrite_jsonl(self.log_path, valid)
             except Exception as e:
                 print(f"[WARN] [{self.store_id}] Falha ao carregar log.jsonl: {e}", flush=True)
 
@@ -987,7 +998,8 @@ class RaftStoreNode:
                 append_jsonl(self.log_path, to_append)
 
             if leader_commit > self.commit_index:
-                self.commit_index = min(leader_commit, len(self.log))
+                last_verified_idx = prev_idx + len(entries)
+                self.commit_index = min(leader_commit, last_verified_idx, len(self.log))
                 self._apply_committed_locked()
 
             status_changed = (
@@ -1162,10 +1174,11 @@ class RaftStoreNode:
                 }
                 self.log.append(new_entry)
                 append_jsonl(self.log_path, [new_entry])
-                waiter = {"event": threading.Event(), "error": None, "result": None}
+                waiter = {"event": threading.Event(), "error": None, "result": None, "refs": 1}
                 self.pending_commits[entry_idx] = waiter
             else:
                 waiter = existing_waiter
+                waiter["refs"] = waiter.get("refs", 1) + 1
 
             remote_list = list(self.remote_peers.keys())
             hook_repl = self._consume_hook_locked("during_replication")
@@ -1207,7 +1220,9 @@ class RaftStoreNode:
         if not waiter["event"].is_set() or waiter.get("error"):
             err = waiter.get("error") or "COMMIT_TIMEOUT_NO_QUORUM"
             with self.lock:
-                self.pending_commits.pop(entry_idx, None)
+                waiter["refs"] = max(0, waiter.get("refs", 1) - 1)
+                if waiter["refs"] <= 0 and self.pending_commits.get(entry_idx) is waiter:
+                    self.pending_commits.pop(entry_idx, None)
             self.log_raft("UNKNOWN", f"req={request_id} idx={entry_idx} sem confirmação: {err}")
             return 503, {
                 "status": "UNKNOWN",
