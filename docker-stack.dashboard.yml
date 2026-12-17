@@ -3,6 +3,9 @@ networks:
     driver: overlay
     attachable: true
 
+volumes:
+  dashboard_sessions:
+
 services:
   dashboard:
     image: tp3-dashboard:latest
@@ -16,6 +19,7 @@ services:
       STORE_PEERS: "store1=http://store1:7000,store2=http://store2:7000,store3=http://store3:7000"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - dashboard_sessions:/app/dashboard/sessions
     networks:
       syncnet:
         aliases:

@@ -6,7 +6,7 @@
     <title>Cluster Sync & Cluster Store (Raft TP3) — Painel de Controle</title>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_v3">
+    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_v4">
     <style>
         .topology-legend {
             display: flex;
@@ -26,21 +26,6 @@
         .log-enter { border-left-color: #e67e22; color: #e67e22; font-weight: bold; }
         .log-exit { border-left-color: #3498db; color: #3498db; }
         .log-committed { border-left-color: #2ecc71; color: #2ecc71; }
-        .nodes-legend {
-            display: flex;
-            justify-content: center;
-            gap: 12px;
-            font-size: 0.78em;
-            margin-bottom: 10px;
-            color: #bbb;
-            flex-wrap: wrap;
-        }
-        .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-        .dot-healthy { background: #2ecc71; box-shadow: 0 0 5px rgba(46, 204, 113, 0.7); }
-        .dot-warning { background: #f1c40f; box-shadow: 0 0 5px rgba(241, 196, 15, 0.7); }
-        .dot-cs { background: #ff6600; box-shadow: 0 0 6px rgba(255, 102, 0, 0.85); }
-        .dot-dead { background: #7f8c8d; }
-        .dot-violation { background: #e74c3c; box-shadow: 0 0 7px rgba(231, 76, 60, 0.9); }
         #mermaid-graph svg { max-width: 100%; height: auto; }
 
         /* Painéis da Linha 2 com dimensões estáveis e gráfico centralizado */
@@ -88,18 +73,6 @@
             gap: 10px;
             width: 100%;
             margin: auto 0;
-        }
-        #nodes-panel {
-            display: flex;
-            flex-direction: column;
-        }
-        #nodes-container {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            align-items: center;
-            margin: auto 0;
-            width: 100%;
         }
         #heatmap-panel {
             display: flex;
@@ -184,22 +157,9 @@
         </div>
     </div>
 
-    <!-- CENTRO DE CONTROLE TP3: FALHAS F2, HOOKS & AUDITORIA -->
+    <!-- CENTRO DE CONTROLE TP3: HOOKS & AUDITORIA -->
     <section class="tp3-control-grid" id="fault-controls-bar">
-        <!-- Card 1: Queda & Reintegração (F2 Momento 1) -->
-        <div class="tp3-card">
-            <div class="tp3-card-head">
-                <span class="tp3-card-title">⚡ Queda &amp; Reintegração (F2 · M1)</span>
-                <span class="tp3-status-pill pill-ok" id="tp3-quorum-pill">Líder: -- • Quórum 0/3</span>
-            </div>
-            <div class="tp3-btn-row">
-                <button class="btn-danger" onclick="crashLeader()">👑 Derrubar Líder</button>
-                <button class="tp3-btn-outline" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
-            </div>
-            <div class="tp3-hint">Use os botões acima ou nos cards de cada réplica para derrubar seguidor (0 ms) ou líder (~0,7 s).</div>
-        </div>
-
-        <!-- Card 2: Hooks Controlados (F2 Momentos 2 e 3) -->
+        <!-- Card 1: Hooks Controlados (F2 Momentos 2 e 3) -->
         <div class="tp3-card">
             <div class="tp3-card-head">
                 <span class="tp3-card-title">🪝 Hooks Controlados (F2 · M2 e M3)</span>
@@ -222,7 +182,7 @@
             <div class="tp3-hint">Dispara automaticamente na próxima escrita ao líder Raft.</div>
         </div>
 
-        <!-- Card 3: Segurança & Auditoria (F1 / Seção 8) -->
+        <!-- Card 2: Segurança & Auditoria (F1 / Seção 8) -->
         <div class="tp3-card">
             <div class="tp3-card-head">
                 <span class="tp3-card-title">🛡️ Segurança &amp; Auditoria (F1 / Seção 8)</span>
@@ -241,7 +201,7 @@
     <!-- BANNER DE PERDA DE QUÓRUM (MODO CP) -->
     <div id="quorum-loss-banner" class="quorum-alert" style="display: none;">
         <span id="quorum-loss-text">🔒 Quórum Perdido — Sistema CP pausado por segurança.</span>
-        <button class="tp3-btn-outline" style="margin-left: auto;" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
+        <button class="tp3-btn-outline" id="btn-quorum-recover" style="margin-left: auto;" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
     </div>
 
     <!-- BANNER DE ALERTA DE VIOLAÇÃO DE EXCLUSÃO MÚTUA (PROVA DE INSTRUMENTAÇÃO) -->
@@ -277,20 +237,7 @@
             <div id="log-container"></div>
         </section>
 
-        <!-- PAINEL 3: STATUS DOS NÓS -->
-        <section class="panel" id="nodes-panel">
-            <h2>💓 Participantes Ativos</h2>
-            <div class="nodes-legend">
-                <div class="legend-item"><span class="legend-dot dot-healthy"></span> 🟢 Ativo (&lt; 2s)</div>
-                <div class="legend-item"><span class="legend-dot dot-warning"></span> 🟡 Ocioso (2–6s)</div>
-                <div class="legend-item"><span class="legend-dot dot-cs"></span> ⚡ Na SC (Exclusivo)</div>
-                <div class="legend-item"><span class="legend-dot dot-violation"></span> 🔴 Violação SC (Múltiplos)</div>
-                <div class="legend-item"><span class="legend-dot dot-dead"></span> ⚪ Inativo (&gt; 6s)</div>
-            </div>
-            <div id="nodes-container"><span class="node-badge">Aguardando participantes...</span></div>
-        </section>
-
-        <!-- PAINEL 4: LINHA DO TEMPO -->
+        <!-- PAINEL 3: LINHA DO TEMPO -->
         <section class="panel" id="timeline-panel">
             <h2>⏱️ Linha do Tempo de Sincronização</h2>
             <div id="timeline-container"></div>
@@ -336,6 +283,20 @@
                 <div class="store-kpi"><span>Convergência Réplicas</span><b id="store-conv-kpi">--</b></div>
                 <div class="store-kpi"><span>Dedup Hits (Idemp.)</span><b id="store-dedup-kpi">0</b></div>
                 <div class="store-kpi"><span>Fencing Max / Rej.</span><b id="store-fence-kpi">0 / 0</b></div>
+            </div>
+
+            <div class="store-fault-toolbar" id="store-fault-toolbar">
+                <div class="store-fault-info">
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <span class="tp3-card-title">⚡ Queda &amp; Reintegração (F2 · M1)</span>
+                        <span class="tp3-status-pill pill-ok" id="tp3-quorum-pill">Líder: -- • Quórum 0/3</span>
+                    </div>
+                    <span class="tp3-hint">Derrube um seguidor (0 ms) ou o líder (~0,7 s) aqui ou direto em cada réplica abaixo.</span>
+                </div>
+                <div class="store-fault-actions">
+                    <button class="btn-danger" onclick="crashLeader()">👑 Derrubar Líder</button>
+                    <button class="tp3-btn-outline" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
+                </div>
             </div>
 
             <div class="store-cards-grid" id="store-cards-container">
@@ -504,7 +465,6 @@
             }
         }
 
-        let nodeHeartbeats = {};
         let nodeWaitTimes = {};
         let timelineEvents = [];
         let currentStoreState = {
@@ -550,7 +510,6 @@
         let replaySpeed = 400;
         let replayTrafficBuckets = {};
         let replayEventSeconds = [];
-        let replayNodeLastEventTime = {};
         let replaySessionStartSec = 0;
         let replaySessionEndSec = 0;
 
@@ -728,13 +687,6 @@
                     if (s.topology.known_nodes) {
                         knownNodes = new Set(s.topology.known_nodes);
                     }
-                    const nowInit = Date.now();
-                    knownNodes.forEach(n => {
-                        if (!nodeHeartbeats[n]) nodeHeartbeats[n] = nowInit;
-                    });
-                    Object.keys(nodeHeartbeats).forEach(n => {
-                        if (!knownNodes.has(n)) delete nodeHeartbeats[n];
-                    });
                 }
                 if (s.metrics) {
                     totalMessages = s.metrics.total_messages || 0;
@@ -763,9 +715,6 @@
                     clearLogs();
                     dismissViolationBanner();
                     currentNodesInCS.clear();
-                    const nowReset = Date.now();
-                    knownNodes.forEach(n => { nodeHeartbeats[n] = nowReset; });
-                    renderNodes();
                     const ovStat = document.getElementById('overlap-stat');
                     if (ovStat) ovStat.style.color = '#2ecc71';
                 }
@@ -786,7 +735,6 @@
                 }
                 renderTopology();
                 renderHeatmap();
-                renderNodes();
                 updateCalculatedMetrics();
                 if (s.store) {
                     currentStoreState = s.store;
@@ -836,8 +784,6 @@
             const sender = data.node_id || data.node || "sistema";
             if (sender.startsWith("node")) {
                 knownNodes.add(sender);
-                nodeHeartbeats[sender] = Date.now();
-                renderNodes();
             }
 
             // 1. Atualizações de Topologia
@@ -848,25 +794,18 @@
                             delete currentFathers[e.from];
                         } else {
                             currentFathers[e.from] = e.to;
-                            if (e.from && e.from.startsWith("node")) { knownNodes.add(e.from); nodeHeartbeats[e.from] = Date.now(); }
-                            if (e.to && e.to.startsWith("node")) { knownNodes.add(e.to); nodeHeartbeats[e.to] = Date.now(); }
+                            if (e.from && e.from.startsWith("node")) knownNodes.add(e.from);
+                            if (e.to && e.to.startsWith("node")) knownNodes.add(e.to);
                         }
                     });
                 }
                 if (data.token_holder) {
                     currentTokenHolder = data.token_holder;
-                    if (data.token_holder.startsWith("node")) {
-                        nodeHeartbeats[data.token_holder] = Date.now();
-                    }
                 }
                 if (data.in_cs !== undefined) {
                     updateNodesInCS(data.in_cs);
-                    if (Array.isArray(data.in_cs)) {
-                        data.in_cs.forEach(n => { if (n.startsWith("node")) nodeHeartbeats[n] = Date.now(); });
-                    }
                 }
                 renderTopology();
-                renderNodes();
             }
 
             // 2. Fila Distribuída (next_queue)
@@ -874,17 +813,12 @@
                 const node = data.node || data.node_id;
                 const q = data.next_queue || [];
                 if (node) {
-                    if (node.startsWith("node")) nodeHeartbeats[node] = Date.now();
                     if (q.length > 0) {
                         currentNextQueues[node] = q;
-                        q.forEach(nextN => {
-                            if (nextN.startsWith("node")) nodeHeartbeats[nextN] = Date.now();
-                        });
                     } else {
                         delete currentNextQueues[node];
                     }
                     renderTopology();
-                    renderNodes();
                 }
             }
 
@@ -895,6 +829,8 @@
 
                 if (msg.includes("REV_PATH")) {
                     addTimeline("REV_PATH", msg.replace(/\[REV_PATH\s*\]/, "").trim(), sender);
+                } else if (msg.includes("STALE_FENCING_TOKEN") || msg.includes("Teste Fencing F1")) {
+                    addTimeline("FENCING", msg, sender);
                 } else if (msg.includes("TOKEN")) {
                     addTimeline("TOKEN", "Posse de Token transferida", sender);
                     if (data.token_holder) currentTokenHolder = data.token_holder;
@@ -912,6 +848,16 @@
                     csEntries++;
                     document.getElementById('cs-entries').innerText = csEntries;
                     document.getElementById('cs-entries-stat').innerText = csEntries;
+                } else if (msg.includes("CRASH") || msg.includes("derrubado")) {
+                    addTimeline("CRASH", msg, sender);
+                } else if (msg.includes("LÍDER ELEITO")) {
+                    addTimeline("LEADER", msg, sender);
+                } else if (msg.includes("HOOK") || msg.includes("Hook F2 armado")) {
+                    addTimeline("STORE", msg, sender);
+                } else if (msg.includes("REINTEGRAÇÃO") || msg.includes("Todas as réplicas restauradas")) {
+                    addTimeline("STORE", msg, sender);
+                } else if (msg.includes("DEDUP_HIT")) {
+                    addTimeline("TRUNCATE", msg, sender);
                 }
 
                 addLog(`[${formatTime24h(data.ts || new Date())}] ${msg}`, logClass);
@@ -921,18 +867,12 @@
             if (data.type === 'OBSERVER') {
                 if (data.active_nodes) {
                     currentNodesInCS = new Set(data.active_nodes);
-                    data.active_nodes.forEach(n => {
-                        if (n && n.startsWith("node")) nodeHeartbeats[n] = Date.now();
-                    });
                 } else if (data.event === 'BEGIN') {
                     currentNodesInCS.add(data.node_id);
-                    if (data.node_id && data.node_id.startsWith("node")) nodeHeartbeats[data.node_id] = Date.now();
                 } else if (data.event === 'END') {
                     currentNodesInCS.delete(data.node_id);
-                    if (data.node_id && data.node_id.startsWith("node")) nodeHeartbeats[data.node_id] = Date.now();
                 }
                 renderTopology();
-                renderNodes();
                 if (data.overlap) {
                     overlapCount++;
                     const ovStat = document.getElementById('overlap-stat');
@@ -956,14 +896,14 @@
         }
 
         function getLogClass(msg) {
+            if (msg.includes("CRASH") || msg.includes("VIOLACAO") || msg.includes("STALE_FENCING") || msg.includes("Fencing F1") || msg.includes("derrubado")) return "error";
+            if (msg.includes("STORE") || msg.includes("LÍDER") || msg.includes("HOOK") || msg.includes("Hook F2") || msg.includes("DEDUP") || msg.includes("REINTEGRAÇÃO") || msg.includes("restauradas")) return "warning";
             if (msg.includes("REV_PATH")) return "revpath";
             if (msg.includes("TOKEN")) return "token";
             if (msg.includes("REQUEST")) return "request";
             if (msg.includes("ENTER")) return "enter";
             if (msg.includes("EXIT") || msg.includes("RELEASE")) return "exit";
             if (msg.includes("COMMITTED")) return "committed";
-            if (msg.includes("CRASH") || msg.includes("VIOLACAO") || msg.includes("STALE_FENCING")) return "error";
-            if (msg.includes("STORE") || msg.includes("LÍDER") || msg.includes("HOOK") || msg.includes("DEDUP")) return "warning";
             return "info";
         }
 
@@ -1091,122 +1031,6 @@
                 const tp = document.getElementById('throughput');
                 if (tp) tp.innerText = '0/s';
             }
-        }
-
-        // ==============================================
-        // STATUS DOS NÓS
-        // ==============================================
-        function renderNodes() {
-            if (isReplayMode) return;
-            const now = Date.now();
-            const container = document.getElementById('nodes-container');
-            if (!container) return;
-
-            const sortedNodes = Array.from(knownNodes).sort((a,b) => {
-                const na = parseInt(a.replace('node',''), 10) || 0;
-                const nb = parseInt(b.replace('node',''), 10) || 0;
-                return na - nb;
-            });
-
-            const html = sortedNodes.map(nodeId => {
-                const lastTime = nodeHeartbeats[nodeId] || 0;
-                const elapsed = now - lastTime;
-                const inCS = currentNodesInCS.has(nodeId);
-                const isViolation = inCS && currentNodesInCS.size > 1;
-                const hasToken = (nodeId === currentTokenHolder);
-
-                let status = 'dead';
-                let emoji = '⚪';
-                let roleSuffix = '';
-
-                if (isViolation) {
-                    status = 'violation';
-                    emoji = '🔴';
-                    roleSuffix = ' <small style="color:#ff4444; font-weight:bold;">⚠️ (VIOLAÇÃO SC)</small>';
-                } else if (inCS) {
-                    status = 'in-cs';
-                    emoji = '⚡';
-                    roleSuffix = ' <small style="color:#ffaa55; font-weight:bold;">(SC)</small>';
-                } else if (lastTime > 0) {
-                    if (elapsed <= 2000) {
-                        status = 'healthy';
-                        emoji = '🟢';
-                    } else if (elapsed <= 6000) {
-                        status = 'warning';
-                        emoji = '🟡';
-                    } else {
-                        status = 'dead';
-                        emoji = '⚪';
-                    }
-                } else {
-                    status = 'dead';
-                    emoji = '⚪';
-                }
-
-                if (!inCS && hasToken) {
-                    roleSuffix = ' <small title="Portador do Token">👑</small>';
-                }
-
-                return `<span class="node-badge node-${status}">${emoji} ${nodeId}${roleSuffix}</span>`;
-            }).join('');
-
-            container.innerHTML = html || '<span class="node-badge">Aguardando participantes...</span>';
-        }
-        setInterval(renderNodes, 300);
-
-        function renderNodesReplay(currentEpochMs) {
-            const container = document.getElementById('nodes-container');
-            if (!container) return;
-
-            const sortedNodes = Array.from(knownNodes).sort((a,b) => {
-                const na = parseInt(a.replace('node',''), 10) || 0;
-                const nb = parseInt(b.replace('node',''), 10) || 0;
-                return na - nb;
-            });
-
-            const html = sortedNodes.map(nodeId => {
-                const lastTime = replayNodeLastEventTime[nodeId] || 0;
-                const elapsed = (currentEpochMs && lastTime > 0) ? (currentEpochMs - lastTime) : Infinity;
-                const inCS = currentNodesInCS.has(nodeId);
-                const isViolation = inCS && currentNodesInCS.size > 1;
-                const hasToken = (nodeId === currentTokenHolder);
-
-                let status = 'dead';
-                let emoji = '⚪';
-                let roleSuffix = '';
-
-                if (isViolation) {
-                    status = 'violation';
-                    emoji = '🔴';
-                    roleSuffix = ' <small style="color:#ff4444; font-weight:bold;">⚠️ (VIOLAÇÃO SC)</small>';
-                } else if (inCS) {
-                    status = 'in-cs';
-                    emoji = '⚡';
-                    roleSuffix = ' <small style="color:#ffaa55; font-weight:bold;">(SC)</small>';
-                } else if (lastTime > 0) {
-                    if (elapsed <= 2000) {
-                        status = 'healthy';
-                        emoji = '🟢';
-                    } else if (elapsed <= 6000) {
-                        status = 'warning';
-                        emoji = '🟡';
-                    } else {
-                        status = 'dead';
-                        emoji = '⚪';
-                    }
-                } else {
-                    status = 'dead';
-                    emoji = '⚪';
-                }
-
-                if (!inCS && hasToken) {
-                    roleSuffix = ' <small title="Portador do Token">👑</small>';
-                }
-
-                return `<span class="node-badge node-${status}">${emoji} ${nodeId}${roleSuffix}</span>`;
-            }).join('');
-
-            container.innerHTML = html || '<span class="node-badge">Aguardando participantes...</span>';
         }
 
         // ==============================================
@@ -1589,7 +1413,6 @@
 
             if (sender.startsWith("node")) {
                 knownNodes.add(sender);
-                replayNodeLastEventTime[sender] = eventEpochMs;
             }
 
             // 1. Atualizações de Topologia
@@ -1601,32 +1424,20 @@
                             delete currentFathers[e.from];
                         } else {
                             currentFathers[e.from] = e.to;
-                            if (e.from && e.from.startsWith("node")) {
-                                knownNodes.add(e.from);
-                                replayNodeLastEventTime[e.from] = eventEpochMs;
-                            }
-                            if (e.to && e.to.startsWith("node")) {
-                                knownNodes.add(e.to);
-                                replayNodeLastEventTime[e.to] = eventEpochMs;
-                            }
+                            if (e.from && e.from.startsWith("node")) knownNodes.add(e.from);
+                            if (e.to && e.to.startsWith("node")) knownNodes.add(e.to);
                         }
                     });
                 }
                 if (ev.token_holder) {
                     currentTokenHolder = ev.token_holder;
-                    if (ev.token_holder.startsWith("node")) {
-                        knownNodes.add(ev.token_holder);
-                        replayNodeLastEventTime[ev.token_holder] = eventEpochMs;
-                    }
+                    if (ev.token_holder.startsWith("node")) knownNodes.add(ev.token_holder);
                 }
                 if (ev.in_cs !== undefined) {
                     updateNodesInCS(ev.in_cs);
                     if (Array.isArray(ev.in_cs)) {
                         ev.in_cs.forEach(n => {
-                            if (n && n.startsWith("node")) {
-                                knownNodes.add(n);
-                                replayNodeLastEventTime[n] = eventEpochMs;
-                            }
+                            if (n && n.startsWith("node")) knownNodes.add(n);
                         });
                     }
                 }
@@ -1638,17 +1449,11 @@
                 const node = ev.node || ev.node_id;
                 const q = ev.next_queue || [];
                 if (node) {
-                    if (node.startsWith("node")) {
-                        knownNodes.add(node);
-                        replayNodeLastEventTime[node] = eventEpochMs;
-                    }
+                    if (node.startsWith("node")) knownNodes.add(node);
                     if (q.length > 0) {
                         currentNextQueues[node] = q;
                         q.forEach(nextN => {
-                            if (nextN && nextN.startsWith("node")) {
-                                knownNodes.add(nextN);
-                                replayNodeLastEventTime[nextN] = eventEpochMs;
-                            }
+                            if (nextN && nextN.startsWith("node")) knownNodes.add(nextN);
                         });
                     } else {
                         delete currentNextQueues[node];
@@ -1663,6 +1468,8 @@
 
                 if (msg.includes("REV_PATH")) {
                     timelineEntry = { type: "REV_PATH", desc: msg.replace(/\[REV_PATH\s*\]/, "").trim(), node: sender, time: timeStr };
+                } else if (msg.includes("STALE_FENCING_TOKEN") || msg.includes("Teste Fencing F1")) {
+                    timelineEntry = { type: "FENCING", desc: msg, node: sender, time: timeStr };
                 } else if (msg.includes("TOKEN")) {
                     timelineEntry = { type: "TOKEN", desc: "Posse de Token transferida", node: sender, time: timeStr };
                     if (ev.token_holder) {
@@ -1680,6 +1487,14 @@
                     topoChanged = true;
                 } else if (msg.includes("COMMITTED")) {
                     csEntries++;
+                } else if (msg.includes("CRASH") || msg.includes("derrubado")) {
+                    timelineEntry = { type: "CRASH", desc: msg, node: sender, time: timeStr };
+                } else if (msg.includes("LÍDER ELEITO")) {
+                    timelineEntry = { type: "LEADER", desc: msg, node: sender, time: timeStr };
+                } else if (msg.includes("HOOK") || msg.includes("Hook F2 armado") || msg.includes("REINTEGRAÇÃO") || msg.includes("Todas as réplicas restauradas")) {
+                    timelineEntry = { type: "STORE", desc: msg, node: sender, time: timeStr };
+                } else if (msg.includes("DEDUP_HIT")) {
+                    timelineEntry = { type: "TRUNCATE", desc: msg, node: sender, time: timeStr };
                 }
 
                 logEntry = { msg: `[${timeStr}] ${msg}`, cls: logClass };
@@ -1691,23 +1506,14 @@
                 if (ev.active_nodes) {
                     currentNodesInCS = new Set(ev.active_nodes);
                     ev.active_nodes.forEach(n => {
-                        if (n && n.startsWith("node")) {
-                            knownNodes.add(n);
-                            replayNodeLastEventTime[n] = eventEpochMs;
-                        }
+                        if (n && n.startsWith("node")) knownNodes.add(n);
                     });
                 } else if (ev.event === 'BEGIN') {
                     currentNodesInCS.add(ev.node_id);
-                    if (ev.node_id && ev.node_id.startsWith("node")) {
-                        knownNodes.add(ev.node_id);
-                        replayNodeLastEventTime[ev.node_id] = eventEpochMs;
-                    }
+                    if (ev.node_id && ev.node_id.startsWith("node")) knownNodes.add(ev.node_id);
                 } else if (ev.event === 'END') {
                     currentNodesInCS.delete(ev.node_id);
-                    if (ev.node_id && ev.node_id.startsWith("node")) {
-                        knownNodes.add(ev.node_id);
-                        replayNodeLastEventTime[ev.node_id] = eventEpochMs;
-                    }
+                    if (ev.node_id && ev.node_id.startsWith("node")) knownNodes.add(ev.node_id);
                 }
                 if (ev.overlap) {
                     overlapCount++;
@@ -1805,6 +1611,10 @@
                 document.getElementById('player-session-name').innerText = cleanName;
                 document.getElementById('player-bar').style.display = 'flex';
                 document.getElementById('test-controls-bar').style.display = 'none';
+                const fBar = document.getElementById('fault-controls-bar');
+                if (fBar) fBar.style.display = 'none';
+                const sft = document.getElementById('store-fault-toolbar');
+                if (sft) sft.style.display = 'none';
 
                 const slider = document.getElementById('replay-slider');
                 slider.max = replayEvents.length - 1;
@@ -1854,20 +1664,12 @@
                 };
             }
 
-            replayNodeLastEventTime = {};
-            const initEpoch = replaySessionStartSec ? (replaySessionStartSec * 1000) : Date.now();
-            knownNodes.forEach(n => {
-                replayNodeLastEventTime[n] = initEpoch;
-            });
-
             const logsToRender = [];
             timelineEvents = [];
-            let lastEventTs = initEpoch;
 
             for (let i = 0; i <= targetIndex; i++) {
                 const ev = replayEvents[i];
                 const res = processEventState(ev);
-                lastEventTs = res.eventEpochMs || lastEventTs;
                 if (res.logEntry) {
                     logsToRender.push(res.logEntry);
                     if (logsToRender.length > 200) logsToRender.shift();
@@ -1904,10 +1706,16 @@
             }
 
             renderTopology();
-            renderNodesReplay(lastEventTs);
             updateReplayMetricsAndChart(targetIndex);
             renderStorePanel();
-            if (currentStoreState.last_verifier) renderVerifierBox(currentStoreState.last_verifier);
+            if (currentStoreState.last_verifier) {
+                renderVerifierBox(currentStoreState.last_verifier);
+            } else {
+                const vBox = document.getElementById('verifier-report-container');
+                if (vBox) {
+                    vBox.innerHTML = '<p style="color:#94a3b8;">Clique em "✅ Auditar 4 Classes" para auditar Sync × Store.</p>';
+                }
+            }
 
             document.getElementById('replay-slider').value = targetIndex;
             document.getElementById('replay-counter').innerText = `${targetIndex + 1} / ${replayEvents.length}`;
@@ -1930,7 +1738,6 @@
                 renderTopology();
             }
 
-            renderNodesReplay(res.eventEpochMs);
             updateReplayMetricsAndChart(stepIndex);
             if (ev.type === 'STORE_SNAPSHOT') renderStorePanel();
             if (ev.type === 'VERIFIER_REPORT' && ev.report) renderVerifierBox(ev.report);
@@ -2017,9 +1824,13 @@
             replayEvents = [];
             replayTrafficBuckets = {};
             replayEventSeconds = [];
-            replayNodeLastEventTime = {};
             document.getElementById('player-bar').style.display = 'none';
             document.getElementById('test-controls-bar').style.display = 'flex';
+            const fBar = document.getElementById('fault-controls-bar');
+            if (fBar) fBar.style.display = '';
+            const sft = document.getElementById('store-fault-toolbar');
+            if (sft) sft.style.display = '';
+            renderStorePanel();
             addLog("[REPLAY] Modo Replay encerrado. Conectado ao cluster ao vivo.", "system");
 
             // Limpa dados residuais de replay na linha do tempo e no gráfico
@@ -2116,6 +1927,8 @@
                 } else {
                     quorumBanner.style.display = 'none';
                 }
+                const qRecBtn = document.getElementById('btn-quorum-recover');
+                if (qRecBtn) qRecBtn.disabled = isReplayMode;
             }
 
             const armedHooks = [];
@@ -2145,6 +1958,7 @@
                     const hooksTxt = (r.active_hooks && r.active_hooks.length > 0) ? r.active_hooks.join(', ') : 'nenhum';
                     const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
                     const btnLbl = isAlive ? `Derrubar ${sid}` : `🔄 Reintegrar ${sid}`;
+                    const disabledAttr = isReplayMode ? 'disabled title="Desabilitado no Modo Replay"' : '';
                     return `
                         <div class="store-card ${roleClass}">
                             <div class="store-card-header">
@@ -2160,7 +1974,7 @@
                                 <span>Conflitos: <b>${r.log_conflicts_resolved ?? 0}</b></span>
                                 <span style="grid-column: 1 / span 2; color: #94a3b8;">Hooks: ${hooksTxt}</span>
                             </div>
-                            <button class="${btnCls}" onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
+                            <button class="${btnCls}" ${disabledAttr} onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
                         </div>
                     `;
                 }).join('');

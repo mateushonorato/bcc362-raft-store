@@ -467,6 +467,11 @@ def record_event(payload: dict):
         recording_buffer.append(p)
 
 
+async def broadcast_and_record(payload: dict):
+    await manager.broadcast(payload)
+    record_event(payload)
+
+
 _poller_task: asyncio.Task | None = None
 
 
@@ -503,8 +508,7 @@ async def _store_poller_loop():
             if sig != last_sig:
                 last_sig = sig
                 ev = {"type": "STORE_SNAPSHOT", "store": snapshot}
-                await manager.broadcast(ev)
-                record_event(ev)
+                await broadcast_and_record(ev)
         except Exception:
             pass
         await asyncio.sleep(0.8)
@@ -708,8 +712,7 @@ async def receive_event(request: Request):
     update_cluster_state(body)
     payload = {"type": event_type, **body}
     payload.setdefault("ts", datetime.now().astimezone().isoformat())
-    await manager.broadcast(payload)
-    record_event(payload)
+    await broadcast_and_record(payload)
     return {"status": "ok"}
 
 
@@ -838,8 +841,15 @@ async def api_crash_store(store_id: str):
         res = await asyncio.to_thread(crash_store_sync, store_id)
         msg = f"[{store_id}] 💀 CRASH F2 provocado via Dashboard"
         append_dashboard_log(msg, sender=store_id, kw_hint="CRASH")
-        await manager.broadcast({"type": "LOG", "node_id": store_id, "message": msg})
-        await manager.broadcast({"type": "STORE_SNAPSHOT", "store": res["store"]})
+        await broadcast_and_record(
+            {
+                "type": "LOG",
+                "node_id": store_id,
+                "message": msg,
+                "ts": datetime.now().astimezone().isoformat(),
+            }
+        )
+        await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
         return res
     except Exception as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
@@ -851,8 +861,15 @@ async def api_recover_store(store_id: str):
         res = await asyncio.to_thread(recover_store_sync, store_id)
         msg = f"[{store_id}] 🔄 REINTEGRAÇÃO iniciada via Dashboard (catch-up Raft)"
         append_dashboard_log(msg, sender=store_id, kw_hint="STORE")
-        await manager.broadcast({"type": "LOG", "node_id": store_id, "message": msg})
-        await manager.broadcast({"type": "STORE_SNAPSHOT", "store": res["store"]})
+        await broadcast_and_record(
+            {
+                "type": "LOG",
+                "node_id": store_id,
+                "message": msg,
+                "ts": datetime.now().astimezone().isoformat(),
+            }
+        )
+        await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
         return res
     except Exception as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
@@ -878,8 +895,15 @@ async def api_recover_all_stores():
             else "[STORE] Todas as réplicas Raft já estão ativas."
         )
         append_dashboard_log(msg, sender="sistema", kw_hint="STORE")
-        await manager.broadcast({"type": "LOG", "node_id": "sistema", "message": msg})
-        await manager.broadcast({"type": "STORE_SNAPSHOT", "store": res["store"]})
+        await broadcast_and_record(
+            {
+                "type": "LOG",
+                "node_id": "sistema",
+                "message": msg,
+                "ts": datetime.now().astimezone().isoformat(),
+            }
+        )
+        await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
         return res
     except Exception as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
@@ -894,8 +918,15 @@ async def api_crash_leader():
     res = await asyncio.to_thread(crash_store_sync, leader_id)
     msg = f"[{leader_id}] 👑💀 Líder Raft derrubado via Dashboard (disparando eleição)"
     append_dashboard_log(msg, sender=leader_id, kw_hint="CRASH")
-    await manager.broadcast({"type": "LOG", "node_id": leader_id, "message": msg})
-    await manager.broadcast({"type": "STORE_SNAPSHOT", "store": res["store"]})
+    await broadcast_and_record(
+        {
+            "type": "LOG",
+            "node_id": leader_id,
+            "message": msg,
+            "ts": datetime.now().astimezone().isoformat(),
+        }
+    )
+    await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
     return res
 
 
@@ -922,8 +953,15 @@ async def api_arm_store_hook(request: Request):
     new_snap = await asyncio.to_thread(poll_stores_sync)
     msg = f"[{target_id}] 🪝 Hook F2 armado: {payload['hook']} (mode={payload['mode']}, rep_n={payload['replicate_to_n']})"
     append_dashboard_log(msg, sender=target_id, kw_hint="STORE")
-    await manager.broadcast({"type": "LOG", "node_id": target_id, "message": msg})
-    await manager.broadcast({"type": "STORE_SNAPSHOT", "store": new_snap})
+    await broadcast_and_record(
+        {
+            "type": "LOG",
+            "node_id": target_id,
+            "message": msg,
+            "ts": datetime.now().astimezone().isoformat(),
+        }
+    )
+    await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": new_snap})
     return {"status": "ok", "target": target_id, "hook_response": resp, "store": new_snap}
 
 
@@ -935,7 +973,7 @@ async def api_clear_hooks():
         except Exception:
             pass
     snap = await asyncio.to_thread(poll_stores_sync)
-    await manager.broadcast({"type": "STORE_SNAPSHOT", "store": snap})
+    await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": snap})
     return {"status": "ok", "store": snap}
 
 
@@ -1017,8 +1055,15 @@ async def api_test_fencing():
     new_snap = await asyncio.to_thread(poll_stores_sync)
     msg = f"[node1] 🛡️ Teste Fencing F1 (req={req_id}, token={stale_token} < max={max_fence}) -> {resp.get('status')}"
     append_dashboard_log(msg, sender="node1", kw_hint="FENCING")
-    await manager.broadcast({"type": "LOG", "node_id": "node1", "message": msg})
-    await manager.broadcast({"type": "STORE_SNAPSHOT", "store": new_snap})
+    await broadcast_and_record(
+        {
+            "type": "LOG",
+            "node_id": "node1",
+            "message": msg,
+            "ts": datetime.now().astimezone().isoformat(),
+        }
+    )
+    await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": new_snap})
     return {"status": "ok", "stale_token": stale_token, "max_fence": max_fence, "response": resp, "store": new_snap}
 
 
@@ -1035,8 +1080,7 @@ async def api_run_verifier():
     )
     cluster_state["store"]["last_verifier"] = report
     ev = {"type": "VERIFIER_REPORT", "report": report}
-    await manager.broadcast(ev)
-    record_event(ev)
+    await broadcast_and_record(ev)
     return report
 
 
