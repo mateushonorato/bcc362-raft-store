@@ -8,8 +8,8 @@
 
 Na arquitetura TP3 existem duas classes distintas de risco quando há atrasos de rede ou quedas durante uma seção crítica:
 
-1. **Reenvios idempotentes pós-falha F2 (M2b / M3b):** O cliente (`client.py`) recebeu `UNKNOWN` (ex.: líder caiu após commitar em maioria, antes de enviar o ACK HTTP 200) e reenvia com o mesmo `request_id`. Se uma réplica verificar duplicidade apenas na memória do líder antes do WAL — e não na máquina de estados determinística —, um reenvio após troca de líder ou uma entrada reescrita em outro termo/índice pode aplicar o incremento em $R$ duas vezes.
-2. **Escrita atrasada do Cluster Sync (F1 — Momento 3):** Um nó Sync adquire o token, sofre pausa longa / falsa suspeita, e outro nó Sync adquire uma nova época de token e avança $R$; ao acordar, o nó atrasado poderia tentar aplicar uma escrita antiga.
+1. **Reenvios idempotentes pós-falha F2 (M2b / M3b):** O cliente (`client.py`) recebeu `UNKNOWN` (ex.: líder caiu após commitar em maioria, antes de enviar o ACK HTTP 200) e reenvia com o mesmo `request_id`. Se uma réplica verificar duplicidade apenas na memória do líder antes do WAL — e não na máquina de estados determinística —, um reenvio após troca de líder ou uma entrada reescrita em outro termo/índice pode aplicar o incremento em R duas vezes.
+2. **Escrita atrasada do Cluster Sync (F1 — Momento 3):** Um nó Sync adquire o token, sofre pausa longa / falsa suspeita, e outro nó Sync adquire uma nova época de token e avança R; ao acordar, o nó atrasado poderia tentar aplicar uma escrita antiga.
 
 ## Decisão
 

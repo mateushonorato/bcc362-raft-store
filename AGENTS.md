@@ -5,7 +5,7 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
 ## Mapa Rápido de Arquivos
 
 - **Núcleo do Sistema:**
-  - `store.py` — Réplica Raft do Cluster Store (`RaftStoreNode`): eleição, WAL em `log.jsonl`/`meta.json` com `fsync`, máquina de estados de $R$, deduplicação atômica (`_apply_committed_locked`), proteção por *fencing token*, leituras (`linearizable` via *ReadIndex* e `local`) e hooks F2 (`/admin/fault`).
+  - `store.py` — Réplica Raft do Cluster Store (`RaftStoreNode`): eleição, WAL em `log.jsonl`/`meta.json` com `fsync`, máquina de estados de R, deduplicação atômica (`_apply_committed_locked`), proteção por *fencing token*, leituras (`linearizable` via *ReadIndex* e `local`) e hooks F2 (`/admin/fault`).
   - `node.py` — Nó do Cluster Sync (`NaimiTrehelNode`): protocolo Naimi–Tréhel, geração de `fencing_token`, descoberta do líder Raft (`307 NOT_LEADER` + *cooldown* em `503`/falha) e liberação garantida em `finally`.
   - `client.py` — Gerador de carga com `request_id` estável entre reenvios, *backoff* exponencial e auditoria de tentativas/resultados.
   - `observer.py` — Observador passivo (`BEGIN`/`END` para `overlap=0`) e consolidador `/audit/report`.
