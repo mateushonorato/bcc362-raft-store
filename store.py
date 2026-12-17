@@ -7,15 +7,16 @@ Ousterhout, 2014):
   - Eleição de líder com termos monotônicos, persistência de voto e restrição
     de log atualizado (Seção 5.4.1).
   - Replicação de log com AppendEntries, detecção/resolução de conflitos por
-    termo, fast-backup de next_index e commit somente no termo atual + NOOP
-    inicial ao assumir liderança (Seção 5.4.2).
+    termo, fast-backup de next_index e commit somente no termo atual (Seção 5.4.2)
+    + NOOP inicial ao assumir liderança (Seção 8).
   - Persistência durável em disco (meta.json + log.jsonl com fsync) ANTES de
     responder RPCs relevantes ou confirmar escritas.
   - Máquina de estados determinística sobre o recurso R (contador + histórico
     observável de operações), com deduplicação atômica por request_id e
     validação de fencing token monotônico.
-  - Leitura linearizável via ReadIndex (confirmação de maioria pelo líder) e
-    leitura local para inspeção de réplicas secundárias.
+  - Leitura linearizável (Seção 8 / algoritmo ReadIndex, Ongaro, 2014, §6.4:
+    confirmação de maioria + NOOP do termo atual commitado) e leitura local
+    para inspeção (sempre sinalizada como potencialmente defasada).
   - Hooks de falha controlada e omissão documentados para a Família F2.
 """
 
@@ -231,7 +232,7 @@ class RaftStoreNode:
         # Carrega estado persistido em disco
         self._load_persisted_state()
 
-        # Pool para RequestVote e ReadIndex (replicação usa threads dedicadas por peer)
+        # Pool para ReadIndex e replicação pontual de hooks (RequestVote usa threads por peer)
         self.rpc_pool = ThreadPoolExecutor(max_workers=max(6, len(self.remote_peers) * 4))
 
         # Telemetria assíncrona para Dashboard
@@ -450,12 +451,6 @@ class RaftStoreNode:
                     consecutive_failures = 0
                     continue
                 term = self.current_term
-                pending_ahead = self.next_index.get(peer_id, len(self.log) + 1) <= len(self.log)
-
-            # Evita martelar peer morto com DNS timeout a cada nova escrita local
-            if consecutive_failures > 0 and pending_ahead and consecutive_failures >= 2:
-                # Ainda envia no tick periódico de wait_s acima, mas pula wakes imediatos extras se ainda dentro de 0.3s
-                pass
 
             ok = self._replicate_to_peer(peer_id, term)
             if ok:
@@ -849,11 +844,11 @@ class RaftStoreNode:
                 self._advance_commit_index_locked()
                 return True
 
-            # Fast backup (Seção 5.3)
+            # Fast backup (Seção 5.3) com proteção contra corrida entre replicador e ReadIndex
             c_term = int(resp.get("conflict_term", 0))
             c_idx = int(resp.get("conflict_index", 1))
             if c_term == 0:
-                self.next_index[peer_id] = max(1, c_idx)
+                new_next = max(1, c_idx)
             else:
                 last_with_term = None
                 for idx in range(len(self.log), 0, -1):
@@ -861,9 +856,13 @@ class RaftStoreNode:
                         last_with_term = idx
                         break
                 if last_with_term is not None:
-                    self.next_index[peer_id] = last_with_term + 1
+                    new_next = last_with_term + 1
                 else:
-                    self.next_index[peer_id] = max(1, c_idx)
+                    new_next = max(1, c_idx)
+
+            min_valid_next = self.match_index.get(peer_id, 0) + 1
+            if self.next_index.get(peer_id, next_idx) == next_idx:
+                self.next_index[peer_id] = max(min_valid_next, new_next)
             return False
 
     def _replicate_to_all_peers(
@@ -1002,10 +1001,12 @@ class RaftStoreNode:
                 append_jsonl(self.log_path, to_append)
 
             if leader_commit > self.commit_index:
-                # Regra #5 da Figura 2 do Raft: limita avanço ao último índice verificado neste RPC
+                # Regra #5 da Figura 2 do Raft: avanço monotônico limitado ao último índice verificado neste RPC
                 last_verified_idx = prev_idx + len(entries)
-                self.commit_index = min(leader_commit, last_verified_idx, len(self.log))
-                self._apply_committed_locked()
+                new_commit = min(leader_commit, last_verified_idx, len(self.log))
+                if new_commit > self.commit_index:
+                    self.commit_index = new_commit
+                    self._apply_committed_locked()
 
             status_changed = (
                 self.commit_index != prev_commit
@@ -1267,9 +1268,10 @@ class RaftStoreNode:
         return 200, payload
 
     def handle_read(self, mode: str = "linearizable") -> tuple[int, dict]:
-        """Atende leituras linearizáveis (ReadIndex no líder com maioria) ou locais (possivelmente defasadas)."""
+        """Atende leituras linearizáveis (Seção 8 / ReadIndex no líder com maioria) ou locais."""
         if mode == "local":
             with self.lock:
+                # Sem rodada de quórum, até um líder isolado por partição pode servir estado defasado (Seção 8).
                 return 200, {
                     "mode": "local",
                     "store_id": self.store_id,
@@ -1280,11 +1282,11 @@ class RaftStoreNode:
                     "last_applied": self.last_applied,
                     "counter": self.counter,
                     "history_len": len(self.history),
-                    "may_be_stale": self.role != "LEADER",
+                    "may_be_stale": True,
                     "history": list(self.history[-20:]),
                 }
 
-        # Leitura linearizável via ReadIndex (Seção 8 do Raft)
+        # Leitura linearizável (Seção 8 do artigo / ReadIndex — Ongaro, 2014, §6.4)
         with self.lock:
             if self.role != "LEADER":
                 leader_url = self.all_peers.get(self.leader_id) if self.leader_id else None
@@ -1296,17 +1298,9 @@ class RaftStoreNode:
                     "leader_url": leader_url,
                 }
             term = self.current_term
-            read_index = self.commit_index
+            noop_idx = self.noop_index
 
         acks = self._replicate_to_all_peers(term)
-        if acks < self.majority:
-            return 503, {
-                "status": "UNKNOWN",
-                "store_id": self.store_id,
-                "reason": "READ_INDEX_QUORUM_FAILED",
-                "acks": acks,
-                "majority": self.majority,
-            }
 
         with self.lock:
             if self.role != "LEADER" or self.current_term != term:
@@ -1318,6 +1312,24 @@ class RaftStoreNode:
                     "leader_id": self.leader_id,
                     "leader_url": leader_url,
                 }
+            if acks < self.majority:
+                return 503, {
+                    "status": "UNKNOWN",
+                    "store_id": self.store_id,
+                    "reason": "READ_INDEX_QUORUM_FAILED",
+                    "acks": acks,
+                    "majority": self.majority,
+                }
+            # Requisito #1 da Seção 8: líder só responde após commitar uma entrada (NOOP) do termo atual
+            if noop_idx > 0 and self.commit_index < noop_idx:
+                return 503, {
+                    "status": "UNKNOWN",
+                    "store_id": self.store_id,
+                    "reason": "READ_INDEX_NOOP_NOT_COMMITTED",
+                    "noop_index": noop_idx,
+                    "commit_index": self.commit_index,
+                }
+            read_index = self.commit_index
             self._apply_committed_locked()
             return 200, {
                 "mode": "linearizable",

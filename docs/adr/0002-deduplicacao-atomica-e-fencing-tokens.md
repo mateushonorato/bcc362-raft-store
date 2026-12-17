@@ -14,7 +14,7 @@ Na arquitetura TP3 existem duas classes distintas de risco quando há atrasos de
 ## Decisão
 
 1. **Deduplicação atômica dentro de `_apply_committed_locked()`:** Ao processar cada entrada `WRITE` em ordem estrita de `log_index`, o Store verifica `request_id in self.applied_requests`. Se já foi aplicado anteriormente, `R.counter` **não é incrementado novamente**, `dedup_hits` é contabilizado e o resultado original é preservado e devolvido com `deduplicated=True` (além de *fast-path* em `handle_write` quando já aplicado).
-2. **Proteção por *Fencing Token* monotônico:** O Cluster Sync mantém e propaga um contador inteiro crescente `fence` junto à passagem do token Naimi–Tréhel. O Store persiste `max_fencing_token` em cada entrada aplicada e rejeita requisições **inéditas** com `fencing_token < max_fencing_token` retornando **HTTP `409 STALE_FENCING_TOKEN`**, mantendo prioridade para idempotência caso um `request_id` já aplicado chegue novamente.
+2. **Proteção por *Fencing Token* monotônico:** O Cluster Sync mantém e propaga um contador inteiro crescente `fencing_token` junto à passagem do token Naimi–Tréhel. Cada entrada `WRITE` gravada no WAL (`log.jsonl`) registra seu `fencing_token`, e o Store reconstrói deterministicamente em memória o `max_fencing_token` ao aplicar cada operação em `_apply_committed_locked()`, rejeitando requisições **inéditas** com `fencing_token < max_fencing_token` via **HTTP `409 STALE_FENCING_TOKEN`** e mantendo prioridade para idempotência caso um `request_id` já aplicado chegue novamente.
 
 ## Alternativas Consideradas
 

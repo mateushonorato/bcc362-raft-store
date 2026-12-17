@@ -330,7 +330,7 @@ def main() -> None:
     ax.text(
         11.94,
         5.73,
-        "RequestVote (Seção 5.4.1)  •  AppendEntries em threads dedicadas + NOOP (5.4.2)",
+        "RequestVote (§5.4.1)  •  AppendEntries em threads dedicadas + NOOP (§5.4.2 / §8)",
         ha="center",
         va="center",
         fontsize=8.1,
@@ -346,11 +346,11 @@ def main() -> None:
         4.25,
         5.18,
         1.28,
-        title="Máquina de Estados Determinística & Estado Persistido R",
+        title="Máquina de Estados & Recurso R (reconstruído do WAL)",
         lines=[
             "• WAL durável em log.jsonl + meta.json (fsync + reparo de cauda no startup)",
             "• _apply_committed_locked(): aplica R com deduplicação atômica por request_id",
-            "• Fencing 409 STALE_FENCING_TOKEN  |  Leituras: linearizable (ReadIndex) vs. local",
+            "• Fencing 409 STALE_FENCING_TOKEN  |  Leituras: linearizable (§8/ReadIndex) vs. local",
         ],
         fc="#FFFFFF",
         ec="#4F46E5",
@@ -434,7 +434,7 @@ def main() -> None:
         subtitle="dashboard/server.py • :8080 (WebSocket)",
         lines=[
             "• Visualiza árvore Naimi–Tréhel + cluster Raft",
-            "• Injeta falhas F2 (Crash, hooks M2/M3, omissão)",
+            "• Injeta falhas F2 (Crash e hooks M2/M3)",
             "• Executa Teste Fencing (F1) e Auditar 4 Classes",
         ],
         fc="#F1F5F9",

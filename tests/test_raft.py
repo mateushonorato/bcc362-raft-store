@@ -457,6 +457,188 @@ class TestRaftUnit(unittest.TestCase):
         self.assertEqual(rep_min["lost_confirmed_count"], 0)
         self.assertEqual(rep_min["classification_counts"]["unknown"], 1)
 
+    def test_append_entries_commit_index_is_monotonic(self):
+        from store import atomic_rewrite_jsonl
+
+        node = self._make_node("store1")
+        node.current_term = 1
+        node.log = [
+            {"index": 1, "term": 1, "type": "NOOP"},
+            {"index": 2, "term": 1, "type": "WRITE", "request_id": "ok-1", "fencing_token": 1},
+            {"index": 3, "term": 1, "type": "WRITE", "request_id": "ok-2", "fencing_token": 2},
+        ]
+        atomic_rewrite_jsonl(node.log_path, node.log)
+        node.commit_index = 2
+        node._apply_committed_locked()
+        self.assertEqual(node.counter, 1)
+
+        # Heartbeat atrasado/curto com prev_log_index=1 e leader_commit=3 nunca pode regredir commit_index para 1
+        resp = node.handle_append_entries(
+            {
+                "term": 2,
+                "leader_id": "store2",
+                "prev_log_index": 1,
+                "prev_log_term": 1,
+                "entries": [],
+                "leader_commit": 3,
+            }
+        )
+        self.assertTrue(resp["success"])
+        self.assertEqual(node.commit_index, 2)
+        self.assertEqual(node.last_applied, 2)
+        self.assertEqual(node.counter, 1)
+
+    def test_linearizable_read_enforces_noop_commit_and_local_may_be_stale(self):
+        node = self._make_node("store1")
+        node.role = "LEADER"
+        node.leader_id = "store1"
+        node.current_term = 2
+        node.log = [
+            {"index": 1, "term": 1, "type": "WRITE", "request_id": "w1", "fencing_token": 1},
+            {"index": 2, "term": 2, "type": "NOOP", "leader_id": "store1"},
+        ]
+        node.noop_index = 2
+        node.commit_index = 0
+
+        # Leitura local deve sempre sinalizar may_be_stale=True mesmo no líder (sem confirmação de maioria)
+        code_loc, loc = node.handle_read(mode="local")
+        self.assertEqual(code_loc, 200)
+        self.assertTrue(loc["may_be_stale"])
+
+        # Se a maioria responder sem commitar o NOOP do termo atual, Requisito #1 da §8 bloqueia (503)
+        node._replicate_to_all_peers = lambda _term: 2  # type: ignore[method-assign]
+        code_noop, resp_noop = node.handle_read(mode="linearizable")
+        self.assertEqual(code_noop, 503)
+        self.assertEqual(resp_noop["reason"], "READ_INDEX_NOOP_NOT_COMMITTED")
+
+        # Se o líder sofrer step-down durante a rodada ReadIndex, deve priorizar 307 NOT_LEADER sobre 503
+        def _step_down_during_read(_term):
+            with node.lock:
+                node.role = "FOLLOWER"
+                node.current_term = 3
+                node.leader_id = "store2"
+            return 1
+
+        node._replicate_to_all_peers = _step_down_during_read  # type: ignore[method-assign]
+        code_redir, resp_redir = node.handle_read(mode="linearizable")
+        self.assertEqual(code_redir, 307)
+        self.assertEqual(resp_redir["status"], "NOT_LEADER")
+        self.assertEqual(resp_redir["leader_id"], "store2")
+
+        # Após eleição estável e commit do NOOP, ReadIndex retorna 200 com read_index atualizado e R aplicado
+        with node.lock:
+            node.role = "LEADER"
+            node.leader_id = "store1"
+            node.current_term = 2
+            node.noop_index = 2
+            node.commit_index = 0
+
+        def _commit_noop_during_read(_term):
+            with node.lock:
+                node.match_index["store2"] = 2
+                node._advance_commit_index_locked()
+            return 2
+
+        node._replicate_to_all_peers = _commit_noop_during_read  # type: ignore[method-assign]
+        code_ok, resp_ok = node.handle_read(mode="linearizable")
+        self.assertEqual(code_ok, 200)
+        self.assertEqual(resp_ok["read_index"], 2)
+        self.assertEqual(resp_ok["commit_index"], 2)
+        self.assertEqual(resp_ok["last_applied"], 2)
+        self.assertEqual(resp_ok["counter"], 1)
+
+    def test_fast_backup_multi_term_and_next_index_guard(self):
+        node = self._make_node("store1")
+        node.role = "LEADER"
+        node.leader_id = "store1"
+        node.current_term = 4
+        node.log = [
+            {"index": 1, "term": 1, "type": "NOOP"},
+            {"index": 2, "term": 2, "type": "WRITE", "request_id": "r1"},
+            {"index": 3, "term": 4, "type": "WRITE", "request_id": "r2"},
+            {"index": 4, "term": 4, "type": "NOOP"},
+        ]
+
+        # Ramo 1: conflict_term presente no log do líder -> pula para last_with_term + 1
+        node.next_index["store2"] = 5
+        node._send_rpc = lambda _p, _path, _pay: {  # type: ignore[method-assign]
+            "term": 4,
+            "success": False,
+            "conflict_term": 2,
+            "conflict_index": 2,
+        }
+        self.assertFalse(node._replicate_to_peer("store2", 4))
+        self.assertEqual(node.next_index["store2"], 3)
+
+        # Ramo 2: conflict_term ausente no log do líder (termo 3 não existe) -> pula para conflict_index
+        node._send_rpc = lambda _p, _path, _pay: {  # type: ignore[method-assign]
+            "term": 4,
+            "success": False,
+            "conflict_term": 3,
+            "conflict_index": 2,
+        }
+        self.assertFalse(node._replicate_to_peer("store2", 4))
+        self.assertEqual(node.next_index["store2"], 2)
+
+        # Proteção contra regressão abaixo de match_index + 1 e contra resposta atrasada concorrente
+        node.match_index["store2"] = 3
+        node.next_index["store2"] = 4
+
+        def _concurrent_advance_then_stale_fail(_p, _path, _pay):
+            with node.lock:
+                node.match_index["store2"] = 4
+                node.next_index["store2"] = 5
+            return {"term": 4, "success": False, "conflict_term": 1, "conflict_index": 1}
+
+        node._send_rpc = _concurrent_advance_then_stale_fail  # type: ignore[method-assign]
+        self.assertFalse(node._replicate_to_peer("store2", 4))
+        self.assertEqual(node.next_index["store2"], 5)
+
+        node._send_rpc = lambda _p, _path, _pay: {  # type: ignore[method-assign]
+            "term": 4,
+            "success": False,
+            "conflict_term": 0,
+            "conflict_index": 1,
+        }
+        self.assertFalse(node._replicate_to_peer("store2", 4))
+        self.assertEqual(node.next_index["store2"], 5)
+
+    def test_verifier_prefers_higher_commit_index_over_inflated_minority_term(self):
+        obs = {"overlap_events": 0, "max_concurrent": 1, "total_completed": 5}
+        audit = {
+            "final_by_request": {
+                f"c1-{i:03d}": {"outcome": "COMMITTED", "attempts": 1, "latency_ms": 10.0}
+                for i in range(1, 6)
+            },
+            "attempts": [],
+        }
+        hist_5 = [{"request_id": f"c1-{i:03d}"} for i in range(1, 6)]
+        replicas = {
+            "store1": {
+                "store_id": "store1",
+                "role": "LEADER",
+                "term": 2,
+                "commit_index": 6,
+                "last_applied": 6,
+                "counter": 5,
+                "history": hist_5,
+            },
+            "store3": {
+                "store_id": "store3",
+                "role": "CANDIDATE",
+                "term": 40,
+                "commit_index": 0,
+                "last_applied": 0,
+                "counter": 0,
+                "history": [],
+            },
+        }
+        rep = verify_from_snapshots(obs, audit, replicas, total_cluster_replicas=3, require_convergence=False)
+        self.assertEqual(rep["authoritative_store"], "store1")
+        self.assertEqual(rep["r_counter"], 5)
+        self.assertEqual(rep["lost_confirmed_count"], 0)
+        self.assertTrue(rep["passed"])
+
 
 class TestRaftLocalClusterIntegration(unittest.TestCase):
     def setUp(self):

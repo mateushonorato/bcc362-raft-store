@@ -621,6 +621,18 @@ def resolve_node_url(node_id: str) -> str:
     return f"http://{node_id}:8000"
 
 
+def _send_observer_audit_sync(record: dict) -> None:
+    """Envia evento ATTEMPT/FINAL ao Observer (melhor esforço para não bloquear o Dashboard)."""
+    obs_url = get_observer_url()
+    if not obs_url:
+        return
+    try:
+        body = json.dumps(record, ensure_ascii=False).encode("utf-8")
+        _send_sync_request(f"{obs_url}/audit/client", body, timeout=1.5)
+    except Exception:
+        pass
+
+
 async def run_node_workload(node_id: str, client_id: str, num_requests: int, min_sleep: float, max_sleep: float):
     target_url = resolve_node_url(node_id)
     for seq in range(1, num_requests + 1):
@@ -628,18 +640,118 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
             break
         req_id = f"{client_id}-{seq:03d}"
         body = json.dumps({"resource": "R", "request_id": req_id, "client_id": client_id}).encode("utf-8")
+        req_start = time.monotonic()
+        final_sent = False
+        last_reason = "WORKLOAD_STOPPED"
+        attempts_made = 0
+
         for attempt in range(1, 5):
             if not workload_status["running"]:
                 break
+            attempts_made = attempt
+            att_start = time.monotonic()
+            resp: dict = {}
+            outcome = "UNKNOWN"
+            http_code = 0
             try:
                 resp = await asyncio.to_thread(_send_sync_request, f"{target_url}/client/request", body, 12.0)
+                http_code = int(resp.get("_http_code") or (200 if resp.get("status") == "COMMITTED" else 0))
                 if resp.get("status") == "COMMITTED":
-                    workload_status["completed"] += 1
-                    await manager.broadcast({"type": "WORKLOAD_PROGRESS", "status": workload_status})
-                    break
-                await asyncio.sleep(0.5)
-            except Exception:
-                await asyncio.sleep(0.5)
+                    outcome = "COMMITTED"
+                elif http_code == 409 or resp.get("status") == "STALE_FENCING_TOKEN":
+                    outcome = "STALE_FENCING_TOKEN"
+                    http_code = 409
+                else:
+                    outcome = "UNKNOWN"
+                    last_reason = resp.get("reason") or resp.get("status") or "UNKNOWN"
+            except Exception as e:
+                outcome = "UNKNOWN"
+                last_reason = str(e)
+
+            att_ms = (time.monotonic() - att_start) * 1000.0
+            await asyncio.to_thread(
+                _send_observer_audit_sync,
+                {
+                    "event": "ATTEMPT",
+                    "client_id": client_id,
+                    "request_id": req_id,
+                    "seq": seq,
+                    "attempt": attempt,
+                    "outcome": outcome,
+                    "http_code": http_code,
+                    "attempt_latency_ms": round(att_ms, 2),
+                    "store_leader": resp.get("store_leader"),
+                    "term": resp.get("term"),
+                    "log_index": resp.get("log_index"),
+                    "r_value": resp.get("r_value"),
+                    "deduplicated": bool(resp.get("deduplicated", False)),
+                    "reason": resp.get("reason"),
+                },
+            )
+
+            if outcome == "COMMITTED":
+                total_ms = (time.monotonic() - req_start) * 1000.0
+                await asyncio.to_thread(
+                    _send_observer_audit_sync,
+                    {
+                        "event": "FINAL",
+                        "client_id": client_id,
+                        "request_id": req_id,
+                        "seq": seq,
+                        "outcome": "COMMITTED",
+                        "attempts": attempt,
+                        "latency_ms": round(total_ms, 2),
+                        "wait_ms": round(float(resp.get("wait_ms", 0.0)), 2),
+                        "fencing_token": resp.get("fencing_token"),
+                        "store_leader": resp.get("store_leader"),
+                        "term": resp.get("term"),
+                        "log_index": resp.get("log_index"),
+                        "r_value": resp.get("r_value"),
+                        "deduplicated": bool(resp.get("deduplicated", False)),
+                        "replicas_acked": resp.get("replicas_acked"),
+                    },
+                )
+                final_sent = True
+                workload_status["completed"] += 1
+                await manager.broadcast({"type": "WORKLOAD_PROGRESS", "status": workload_status})
+                break
+
+            if outcome == "STALE_FENCING_TOKEN":
+                total_ms = (time.monotonic() - req_start) * 1000.0
+                await asyncio.to_thread(
+                    _send_observer_audit_sync,
+                    {
+                        "event": "FINAL",
+                        "client_id": client_id,
+                        "request_id": req_id,
+                        "seq": seq,
+                        "outcome": "STALE_FENCING_TOKEN",
+                        "attempts": attempt,
+                        "latency_ms": round(total_ms, 2),
+                        "reason": resp.get("reason", "STALE_FENCING_TOKEN"),
+                    },
+                )
+                final_sent = True
+                break
+
+            await asyncio.sleep(0.5)
+
+        if not final_sent and attempts_made > 0:
+            total_ms = (time.monotonic() - req_start) * 1000.0
+            await asyncio.to_thread(
+                _send_observer_audit_sync,
+                {
+                    "event": "FINAL",
+                    "client_id": client_id,
+                    "request_id": req_id,
+                    "seq": seq,
+                    "outcome": "UNKNOWN",
+                    "attempts": attempts_made,
+                    "latency_ms": round(total_ms, 2),
+                    "reason": last_reason,
+                },
+            )
+
         if seq < num_requests and max_sleep > 0 and workload_status["running"]:
             await asyncio.sleep(random.uniform(min_sleep, max_sleep))
 
@@ -909,20 +1021,42 @@ async def api_test_fencing():
     node1_url = resolve_node_url("node1")
 
     # Garante que exista ao menos um token >= 2 antes de simular escrita atrasada com token antigo
+    ts_base = int(time.time() * 1000)
     if max_fence < 2:
         for seq_i in range(2 - max_fence):
-            seed_req = f"fencing-seed-{int(time.time() * 1000)}-{seq_i}"
-            await asyncio.to_thread(
+            seed_req = f"fencing-seed-{ts_base}-{seq_i}"
+            t0 = time.monotonic()
+            seed_resp = await asyncio.to_thread(
                 _send_sync_request,
                 f"{node1_url}/client/request",
                 json.dumps({"resource": "R", "request_id": seed_req, "client_id": "dashboard"}).encode("utf-8"),
                 10.0,
             )
+            seed_lat = round((time.monotonic() - t0) * 1000.0, 2)
+            if seed_resp.get("status") == "COMMITTED":
+                await asyncio.to_thread(
+                    _send_observer_audit_sync,
+                    {
+                        "event": "FINAL",
+                        "client_id": "dashboard",
+                        "request_id": seed_req,
+                        "seq": seq_i + 1,
+                        "outcome": "COMMITTED",
+                        "attempts": 1,
+                        "latency_ms": seed_lat,
+                        "fencing_token": seed_resp.get("fencing_token"),
+                        "store_leader": seed_resp.get("store_leader"),
+                        "term": seed_resp.get("term"),
+                        "log_index": seed_resp.get("log_index"),
+                        "r_value": seed_resp.get("r_value"),
+                    },
+                )
         snap = await asyncio.to_thread(poll_stores_sync)
         max_fence = int(snap.get("max_fencing_token", 2))
 
     stale_token = max(1, max_fence - 1)
-    req_id = f"stale-f1-{int(time.time() * 1000)}"
+    req_id = f"stale-f1-{ts_base}"
+    t_stale = time.monotonic()
     resp = await asyncio.to_thread(
         _send_sync_request,
         f"{node1_url}/client/request",
@@ -935,6 +1069,25 @@ async def api_test_fencing():
             }
         ).encode("utf-8"),
         10.0,
+    )
+    stale_lat = round((time.monotonic() - t_stale) * 1000.0, 2)
+    stale_outcome = (
+        "STALE_FENCING_TOKEN"
+        if resp.get("status") == "STALE_FENCING_TOKEN" or resp.get("_http_code") == 409
+        else resp.get("status", "UNKNOWN")
+    )
+    await asyncio.to_thread(
+        _send_observer_audit_sync,
+        {
+            "event": "FINAL",
+            "client_id": "fencing-test",
+            "request_id": req_id,
+            "seq": 1,
+            "outcome": stale_outcome,
+            "attempts": 1,
+            "latency_ms": stale_lat,
+            "reason": resp.get("reason", stale_outcome),
+        },
     )
     new_snap = await asyncio.to_thread(poll_stores_sync)
     msg = f"[node1] 🛡️ Teste Fencing F1 (req={req_id}, token={stale_token} < max={max_fence}) -> {resp.get('status')}"

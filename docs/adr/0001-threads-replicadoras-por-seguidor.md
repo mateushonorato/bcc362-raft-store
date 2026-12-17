@@ -10,7 +10,7 @@ No modelo Raft, um líder envia `AppendEntries` periodicamente (heartbeats) e se
 
 ## Decisão
 
-O líder mantém uma **thread replicadora dedicada e independente para cada par remoto** (`_peer_replicator_loop` + `threading.Condition` por peer em `peer_signals`), acordada imediatamente ao anexar entradas (`_wakeup_all_replicators`) e nos ticks de `HEARTBEAT_INTERVAL_MS` (`120 ms`).
+O líder mantém uma **thread replicadora dedicada e independente para cada par remoto** (`_peer_replicator_loop` + `threading.Event` por peer em `self.peer_wakeups`), acordada imediatamente ao anexar entradas (`_wakeup_all_replicators`) e nos ticks de `HEARTBEAT_INTERVAL_MS` (`120 ms`).
 
 Adicionalmente, a coleta de votos em eleições (`_run_election`) dispara `RequestVote` em paralelo através de `queue.Queue` com janela limitada a `<= 0,35 s`, evitando que timeouts em nós mortos sincronizem os timers aleatórios dos candidatos sobreviventes.
 

@@ -53,16 +53,20 @@ def percentile(sorted_vals: list[float], p: float) -> float:
 
 
 def _pick_authoritative_replica(replica_states: dict[str, dict]) -> dict | None:
-    """Seleciona a réplica autoritativa priorizando maior termo sobre papel LEADER obsoleto."""
+    """Seleciona a réplica autoritativa pelo maior commit_index (State Machine Safety, Fig. 3).
+
+    Evita que uma réplica isolada em minoria que apenas inflou `term` em eleições
+    frustradas supere a maioria saudável quando há divergência não-convergida.
+    """
     if not replica_states:
         return None
     candidates = list(replica_states.values())
     candidates.sort(
         key=lambda s: (
-            int(s.get("term", 0)),
-            1 if s.get("role") == "LEADER" else 0,
             int(s.get("commit_index", 0)),
             int(s.get("last_applied", 0)),
+            int(s.get("term", 0)),
+            1 if s.get("role") == "LEADER" else 0,
         ),
         reverse=True,
     )
