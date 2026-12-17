@@ -38,7 +38,8 @@ import verifier as tp3_verifier
 SESSIONS_DIR = "dashboard/sessions"
 os.makedirs(SESSIONS_DIR, exist_ok=True)
 
-current_scale = 5
+FIXED_SYNC_NODES = 5
+current_scale = FIXED_SYNC_NODES
 
 
 def parse_store_peers_map() -> dict[str, str]:
@@ -151,76 +152,6 @@ def get_swarm_services_by_prefix(prefix: str, count_max: int = 10) -> dict[int, 
     except Exception as e:
         print(f"[WARN] Erro ao listar serviços Swarm ({prefix}): {e}", flush=True)
     return mapping
-
-
-def get_swarm_node_services() -> dict[int, str]:
-    return get_swarm_services_by_prefix("node", 10)
-
-
-def set_cluster_scale_containers(scale: int):
-    if is_docker_swarm():
-        swarm_services = get_swarm_node_services()
-        targets = [swarm_services[i] for i in range(6, 11) if i in swarm_services]
-        if targets:
-            rep = 1 if scale == 10 else 0
-            scale_args = " ".join([f"{svc}={rep}" for svc in targets])
-            subprocess.run(
-                f"docker service scale -d {scale_args}",
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-    else:
-        host_project_dir = get_host_project_dir()
-        compose_f1 = "/app/docker-compose.yml" if os.path.exists("/app/docker-compose.yml") else "docker-compose.yml"
-        compose_f2 = "/app/docker-compose.ten-nodes.yml" if os.path.exists("/app/docker-compose.ten-nodes.yml") else "docker-compose.ten-nodes.yml"
-        proj_dir_arg = f"--project-directory {host_project_dir}" if host_project_dir else ""
-        proj_name = get_docker_project_name()
-        proj_name_arg = f"-p {proj_name}" if proj_name else ""
-
-        if scale == 10:
-            cmd = f"docker compose {proj_name_arg} -f {compose_f1} -f {compose_f2} {proj_dir_arg} up -d node6 node7 node8 node9 node10"
-        else:
-            cmd = f"docker compose {proj_name_arg} -f {compose_f1} -f {compose_f2} {proj_dir_arg} stop -t 1 node6 node7 node8 node9 node10"
-        subprocess.run(cmd, shell=True, capture_output=True, text=True)
-
-    if scale == 10:
-        for i in range(6, 11):
-            url = resolve_node_url(f"node{i}")
-            for _ in range(20):
-                try:
-                    req = urllib.request.Request(f"{url}/status", headers={"Accept": "application/json"})
-                    with urllib.request.urlopen(req, timeout=1) as resp:
-                        if resp.status == 200:
-                            break
-                except Exception:
-                    time.sleep(0.2)
-
-
-def sync_cluster_topology_scale(scale: int):
-    global cluster_state
-    if scale == 10:
-        cluster_state["topology"]["known_nodes"] = [f"node{i}" for i in range(1, 11)]
-        for i in range(6, 11):
-            n_id = f"node{i}"
-            if n_id not in cluster_state["topology"]["edges"]:
-                cluster_state["topology"]["edges"][n_id] = "node1"
-    else:
-        cluster_state["topology"]["known_nodes"] = [f"node{i}" for i in range(1, 6)]
-        for i in range(6, 11):
-            n_id = f"node{i}"
-            cluster_state["topology"]["edges"].pop(n_id, None)
-            cluster_state["topology"]["next_queues"].pop(n_id, None)
-            cluster_state["metrics"]["node_wait_times"].pop(n_id, None)
-        for i in range(1, 6):
-            n_id = f"node{i}"
-            f = cluster_state["topology"]["edges"].get(n_id)
-            if f and f in [f"node{k}" for k in range(6, 11)]:
-                cluster_state["topology"]["edges"][n_id] = "node1" if n_id != "node1" else None
-        if cluster_state["topology"]["token_holder"] in [f"node{k}" for k in range(6, 11)]:
-            cluster_state["topology"]["token_holder"] = "node1"
-    reset_nodes_and_observer(scale)
 
 
 def _send_sync_request(url: str, body_bytes: bytes, timeout: float = 300.0):
@@ -488,6 +419,7 @@ def poll_stores_sync() -> dict:
                 "dedup_hits": prev.get("dedup_hits", 0),
                 "fencing_rejections": prev.get("fencing_rejections", 0),
                 "log_conflicts_resolved": prev.get("log_conflicts_resolved", 0),
+                "recent_log": prev.get("recent_log", []),
                 "active_hooks": [],
                 "alive": False,
             }
@@ -597,6 +529,7 @@ app.mount("/static", StaticFiles(directory="dashboard/static"), name="static")
 # Orquestrador de Carga
 # ---------------------------------------------------------------------------
 workload_tasks: list[asyncio.Task] = []
+workload_run_seq: int = 0
 workload_status: dict = {
     "running": False,
     "scenario": None,
@@ -604,6 +537,15 @@ workload_status: dict = {
     "total": 0,
     "message": "Nenhum teste em execução.",
 }
+
+
+def _next_workload_run_tag() -> str:
+    global workload_run_seq
+    r_cnt = int(cluster_state["store"].get("r_counter", 0) or 0)
+    if workload_run_seq == 0 and r_cnt > 0:
+        workload_run_seq = r_cnt
+    workload_run_seq += 1
+    return f"r{workload_run_seq}"
 
 
 def resolve_node_url(node_id: str) -> str:
@@ -808,23 +750,6 @@ async def websocket_endpoint(ws: WebSocket):
 async def root():
     with open("dashboard/static/index.html", encoding="utf-8") as f:
         return HTMLResponse(f.read())
-
-
-@app.post("/api/cluster/scale")
-async def change_scale(request: Request):
-    global current_scale
-    body = await request.json()
-    scale = int(body.get("scale", 5))
-    if scale not in [5, 10]:
-        return JSONResponse(status_code=400, content={"error": "Escala inválida (use 5 ou 10)"})
-    try:
-        current_scale = scale
-        await asyncio.to_thread(set_cluster_scale_containers, scale)
-        sync_cluster_topology_scale(scale)
-        await manager.broadcast({"type": "SCALE_CHANGED", "scale": scale, "state": cluster_state})
-        return {"status": "ok", "scale": scale, "state": cluster_state}
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e), "scale": current_scale})
 
 
 # ---------------------------------------------------------------------------
@@ -1120,21 +1045,17 @@ async def api_run_verifier():
 # ---------------------------------------------------------------------------
 @app.post("/api/workload/start")
 async def start_workload(request: Request):
-    global workload_tasks, workload_status, current_scale
+    global workload_tasks, workload_status
     if workload_status["running"]:
         return JSONResponse(status_code=400, content={"error": "Um teste já está em execução."})
 
     body = await request.json()
     scenario = body.get("scenario", "normal")
-    scale = int(body.get("scale", current_scale))
+    scale = FIXED_SYNC_NODES
     num_reqs = int(body.get("num_requests", 5))
+    nodes = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
+    run_tag = _next_workload_run_tag()
 
-    if scale != current_scale:
-        current_scale = scale
-        await asyncio.to_thread(set_cluster_scale_containers, scale)
-        sync_cluster_topology_scale(scale)
-
-    nodes = [f"node{i}" for i in range(1, scale + 1)]
     workload_tasks.clear()
     workload_status["running"] = True
     workload_status["scenario"] = scenario
@@ -1143,35 +1064,35 @@ async def start_workload(request: Request):
     if scenario == "step":
         targets = body.get("nodes") or [body.get("node_id", "node1")]
         workload_status["total"] = len(targets)
-        workload_status["message"] = f"Executando passo: {', '.join(targets)}"
+        workload_status["message"] = f"Executando escrita: {', '.join(targets)}"
         for target in targets:
             workload_tasks.append(
-                asyncio.create_task(run_node_workload(target, f"demo-{target}-{int(time.time()) % 1000}", 1, 0, 0))
+                asyncio.create_task(run_node_workload(target, f"write-{run_tag}-{target}", 1, 0, 0))
             )
     elif scenario == "disabled":
         await asyncio.to_thread(set_nodes_sync_enabled, nodes, False)
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"⚠️ Prova de Instrumentação (Sync OFF, {len(nodes)} nós, {num_reqs} reqs/nó)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"disabled-{n}", num_reqs, 0.0, 0.0)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"disabled-{run_tag}-{n}", num_reqs, 0.0, 0.0)))
     elif scenario == "contention":
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"Alta Contenção ({len(nodes)} nós, {num_reqs} reqs/nó, sleep=0s)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"contention-{n}", num_reqs, 0.0, 0.05)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"contention-{run_tag}-{n}", num_reqs, 0.0, 0.05)))
     elif scenario == "skewed":
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"Carga Desigual / Localidade ({len(nodes)} nós)"
         for n in nodes:
             if n in ["node1", "node2"]:
-                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{n}", num_reqs, 0.1, 0.3)))
+                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 0.1, 0.3)))
             else:
-                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{n}", num_reqs, 2.0, 4.0)))
+                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 2.0, 4.0)))
     else:
         workload_status["total"] = len(nodes) * num_reqs
-        workload_status["message"] = f"Carga Normal ({len(nodes)} nós, {num_reqs} reqs/nó, sleep=1–5s)"
+        workload_status["message"] = f"Carga Normal ({len(nodes)} nós, {num_reqs} reqs/nó, 0.4–1.4s)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"normal-{n}", num_reqs, 1.0, 5.0)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"normal-{run_tag}-{n}", num_reqs, 0.4, 1.4)))
 
     await manager.broadcast({"type": "WORKLOAD_START", "status": workload_status})
 
@@ -1211,12 +1132,16 @@ async def get_workload_status():
 
 @app.post("/api/reset")
 async def reset_metrics():
-    global cluster_state
-    active_nodes = [f"node{i}" for i in range(1, current_scale + 1)]
+    global cluster_state, workload_run_seq
+    snap = await asyncio.to_thread(poll_stores_sync)
+    if any(not info.get("alive") for info in snap.get("replicas", {}).values()):
+        await asyncio.to_thread(recover_all_stores_sync)
+    active_nodes = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
     await asyncio.to_thread(set_nodes_sync_enabled, active_nodes, True)
-    await asyncio.to_thread(reset_nodes_and_observer, current_scale)
+    await asyncio.to_thread(reset_nodes_and_observer, FIXED_SYNC_NODES)
     await asyncio.to_thread(reset_all_stores)
-    await asyncio.sleep(0.3)
+    workload_run_seq = 0
+    await asyncio.sleep(0.9)
     await asyncio.to_thread(poll_stores_sync)
 
     cluster_state["metrics"] = {
@@ -1230,7 +1155,8 @@ async def reset_metrics():
     cluster_state["topology"]["next_queues"] = {}
     cluster_state["topology"]["in_cs"] = []
     cluster_state["topology"]["token_holder"] = "node1"
-    cluster_state["topology"]["edges"] = {f"node{i}": "node1" for i in range(2, current_scale + 1)}
+    cluster_state["topology"]["known_nodes"] = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
+    cluster_state["topology"]["edges"] = {f"node{i}": "node1" for i in range(2, FIXED_SYNC_NODES + 1)}
     cluster_state["store"]["last_verifier"] = None
     await manager.broadcast({"type": "RESET", "state": cluster_state})
     return {"status": "ok", "state": cluster_state}

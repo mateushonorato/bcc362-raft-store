@@ -16,7 +16,7 @@
 
 ## 1. Visão Geral e Continuidade TP2 → TP3
 
-No **TP2**, o sistema sincronizava acessos concorrentes de clientes a um recurso R simulado por `sleep(0.2..1.0)`. No **TP3**, mantemos integralmente os **clientes (`client1..5/10`)**, o **Cluster Sync (`node1..5/10`)** e o **Observador Passivo (`observer`)**, e substituímos o `sleep` da seção crítica por uma operação real de escrita em um **Cluster Store replicado via Raft (`store1..3/5`)**:
+No **TP2**, o sistema sincronizava acessos concorrentes de clientes a um recurso R simulado por `sleep(0.2..1.0)`. No **TP3**, mantemos integralmente os **clientes (`client1..5`)**, o **Cluster Sync (`node1..5`)** e o **Observador Passivo (`observer`)**, e substituímos o `sleep` da seção crítica por uma operação real de escrita em um **Cluster Store replicado via Raft (`store1..3/5`)**:
 
 <p align="center">
   <img src="results/charts/00_arquitetura_tp3.png" alt="Arquitetura Geral do TP3 — Cluster Sync Naimi–Tréhel + Cluster Store Raft" width="900">
@@ -141,11 +141,9 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ├── Dockerfile                      # Imagem unificada dos serviços de aplicação (store, node, client, observer)
 ├── docker-compose.yml              # Orquestração base: 3 Stores Raft + 5 Nós Sync + 5 Clientes + Observer
 ├── docker-compose.five-stores.yml  # Overlay opcional para 5 réplicas Raft no Cluster Store (tolera 2 falhas)
-├── docker-compose.ten-nodes.yml    # Overlay opcional para 10 nós Sync + 10 clientes
 ├── docker-compose.unequal.yml      # Overlay de carga desigual (client1 em rajada)
 ├── docker-compose.dashboard.yml    # Orquestração do Dashboard Web conectado à rede tp3-net
 ├── docker-stack.yml                # Stack Docker Swarm Multi-AZ (Azure chilecentral: vm1/vm2/vm3 em Zonas 1/2/3)
-├── docker-stack.ten-nodes.yml      # Extensão Swarm para 10 nós Sync
 ├── docker-stack.unequal.yml        # Override Swarm de carga desigual
 ├── docker-stack.dashboard.yml      # Stack Swarm do Dashboard Web (:8080)
 ├── azure/
@@ -179,9 +177,6 @@ docker compose up --build
 
 # (Opcional) Escalar o Cluster Store para 5 réplicas Raft (tolera 2 falhas simultâneas):
 docker compose -f docker-compose.yml -f docker-compose.five-stores.yml up -d observer store1 store2 store3 store4 store5 node1 node2 node3 node4 node5
-
-# (Opcional) Escalar Cluster Sync para 10 nós:
-docker compose -f docker-compose.yml -f docker-compose.ten-nodes.yml up --build
 
 # Encerrar e limpar containers + volumes WAL:
 docker compose -f docker-compose.dashboard.yml down

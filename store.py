@@ -1377,6 +1377,17 @@ class RaftStoreNode:
                     "drop_rate": self.omission_config.get("drop_rate", 0.0),
                 },
                 "recent_history": list(self.history[-10:]),
+                "recent_log": [
+                    {
+                        "index": e.get("index"),
+                        "term": e.get("term"),
+                        "type": e.get("type", "WRITE"),
+                        "request_id": e.get("request_id"),
+                        "fencing_token": e.get("fencing_token"),
+                        "sync_node": e.get("sync_node"),
+                    }
+                    for e in self.log[-16:]
+                ],
             }
 
     def get_full_state(self) -> dict:

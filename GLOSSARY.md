@@ -6,7 +6,7 @@ Este documento define de forma canônica os termos utilizados em código, métri
 
 ## Componentes e Responsabilidades
 
-- **Cluster Sync (`node.py`):** Conjunto de 5 ou 10 nós executando o algoritmo distribuído de exclusão mútua **Naimi–Tréhel (1996)** com reversão de caminhos (`father` e `next_queue`). Garante no máximo 1 nó dentro da seção crítica por vez e emite um *fencing token* crescente, mas **não armazena nem replica R**.
+- **Cluster Sync (`node.py`):** Conjunto de 5 nós executando o algoritmo distribuído de exclusão mútua **Naimi–Tréhel (1996)** com reversão de caminhos (`father` e `next_queue`). Garante no máximo 1 nó dentro da seção crítica por vez e emite um *fencing token* crescente, mas **não armazena nem replica R**.
 - **Cluster Store (`store.py`):** Conjunto de 3 ou 5 réplicas executando o consenso **Raft (Trilha A — A4)**. Garante replicação por maioria, persistência em WAL (`fsync`), deduplicação idempotente e aplicação determinística sobre R.
 - **Recurso R:** Estado compartilhado gerenciado pela máquina de estados determinística do Store (`_apply_committed_locked()`). É composto por um contador inteiro (`counter`), `max_fencing_token`, o mapa de deduplicação (`applied_requests`) e o histórico ordenado (`history`) com metadados de cada operação aplicada.
 - **Observador Passivo (`observer.py`):** Serviço passivo de instrumentação que recebe eventos `BEGIN`/`END` dos nós Sync para detectar violações de exclusão mútua (`overlap_events == 0`) e relatórios de tentativas/resultados dos clientes (`/audit/client`).

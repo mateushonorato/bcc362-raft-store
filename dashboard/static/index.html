@@ -6,7 +6,7 @@
     <title>Cluster Sync & Cluster Store (Raft TP3) — Painel de Controle</title>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="/static/style.css?v=20261209_tp3_v2">
+    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_v3">
     <style>
         .topology-legend {
             display: flex;
@@ -159,48 +159,28 @@
     <!-- BARRA DE CONTROLE E DISPARO DE TESTES (ORQUESTRADOR DE CENÁRIOS) -->
     <div class="test-controls-bar" id="test-controls-bar">
         <div class="test-controls-title">🎮 Orquestrador de Carga:</div>
-        
-        <div class="test-select-group">
-            <label for="scale-select" style="font-size: 0.85em; color: #aaa;">Escala:</label>
-            <select id="scale-select" onchange="onScaleChange(this.value)">
-                <option value="5" selected>5 Nós (node1 a node5)</option>
-                <option value="10">10 Nós (node1 a node10)</option>
-            </select>
-        </div>
+        <span class="scale-fixed-badge">5 Nós Sync × 3 Réplicas Raft</span>
 
         <div class="test-select-group">
             <label for="scenario-select" style="font-size: 0.85em; color: #aaa;">Cenário:</label>
             <select id="scenario-select">
-                <option value="normal" selected>📊 Carga Normal (1–5s)</option>
+                <option value="normal" selected>📊 Carga Normal (0,4–1,4s)</option>
                 <option value="contention">⚡ Alta Contenção (0s)</option>
-                <option value="skewed">🎯 Carga Desigual / Localidade</option>
-                <option value="disabled">⚠️ Prova de Instrumentação (Sync OFF)</option>
+                <option value="disabled">⚠️ Prova Sync OFF (Violação Mutex)</option>
             </select>
         </div>
 
         <div class="test-select-group" id="req-count-group">
             <label for="req-count" style="font-size: 0.85em; color: #aaa;">Reqs/nó:</label>
-            <input type="number" id="req-count" min="1" max="50" value="10">
+            <input type="number" id="req-count" min="1" max="50" value="5">
         </div>
 
         <button class="btn-success" id="btn-run-workload" onclick="toggleWorkload()">▶️ Iniciar Teste</button>
+        <button class="btn-primary" id="btn-single-write" onclick="triggerSingleWrite()" title="Disparar 1 escrita única pelo Cluster Sync + Store">✍️ +1 Escrita</button>
 
         <div class="test-progress-info" id="workload-info">
             Status: <b id="workload-status-text" style="color: #00ffcc;">Pronto</b>
             &nbsp;|&nbsp; Progresso: <b id="workload-progress-text">0 / 0</b>
-        </div>
-    </div>
-
-    <!-- SEÇÃO SEPARADA: PASSO A PASSO MANUAL (DISPARO UNITÁRIO & DISPUTAS) -->
-    <div class="test-controls-bar manual-controls-bar" id="manual-controls-bar">
-        <div class="test-controls-title" style="color: #38bdf8;">👆 Passo a Passo Manual:</div>
-        
-        <div class="manual-nodes-group" id="manual-nodes-group">
-            <!-- Botões gerados dinamicamente via renderManualButtons(currentScale) -->
-        </div>
-
-        <div class="manual-hint" id="manual-status-hint" style="font-size: 0.8em; color: #94a3b8; margin-left: auto;">
-            Clique nos nós para disparar acessos individuais ou disputas concorrentes.
         </div>
     </div>
 
@@ -216,18 +196,7 @@
                 <button class="btn-danger" onclick="crashLeader()">👑 Derrubar Líder</button>
                 <button class="tp3-btn-outline" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
             </div>
-            <div class="tp3-replica-chips">
-                <button class="tp3-chip-btn" id="btn-store-toggle-store1" onclick="toggleStoreCrashRecover('store1')">
-                    <span class="tp3-chip-dot"></span><span>Derrubar store1</span>
-                </button>
-                <button class="tp3-chip-btn" id="btn-store-toggle-store2" onclick="toggleStoreCrashRecover('store2')">
-                    <span class="tp3-chip-dot"></span><span>Derrubar store2</span>
-                </button>
-                <button class="tp3-chip-btn" id="btn-store-toggle-store3" onclick="toggleStoreCrashRecover('store3')">
-                    <span class="tp3-chip-dot"></span><span>Derrubar store3</span>
-                </button>
-            </div>
-            <div class="tp3-hint">Derrube um seguidor (0 ms downtime) ou o líder (~0,7 s eleição) e observe a convergência após restaurar.</div>
+            <div class="tp3-hint">Use os botões acima ou nos cards de cada réplica para derrubar seguidor (0 ms) ou líder (~0,7 s).</div>
         </div>
 
         <!-- Card 2: Hooks Controlados (F2 Momentos 2 e 3) -->
@@ -247,9 +216,10 @@
             </div>
             <div class="tp3-btn-row">
                 <button class="btn-warning" onclick="armSelectedHook()">🪝 Armar no Líder</button>
+                <button class="btn-primary" id="btn-arm-and-write" onclick="armAndTriggerHook()">⚡ Armar + 1 Escrita</button>
                 <button class="tp3-btn-outline" onclick="clearAllHooks()">Limpar Hooks</button>
             </div>
-            <div class="tp3-hint">Dispara automaticamente na próxima escrita ao líder Raft. Depois dispare um acesso manual ou carga.</div>
+            <div class="tp3-hint">Dispara automaticamente na próxima escrita ao líder Raft.</div>
         </div>
 
         <!-- Card 3: Segurança & Auditoria (F1 / Seção 8) -->
@@ -267,6 +237,12 @@
             <div class="tp3-hint">Valida bloqueio 409 de escrita atrasada (Fencing) e cruza clientes × réplicas Raft.</div>
         </div>
     </section>
+
+    <!-- BANNER DE PERDA DE QUÓRUM (MODO CP) -->
+    <div id="quorum-loss-banner" class="quorum-alert" style="display: none;">
+        <span id="quorum-loss-text">🔒 Quórum Perdido — Sistema CP pausado por segurança.</span>
+        <button class="tp3-btn-outline" style="margin-left: auto;" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
+    </div>
 
     <!-- BANNER DE ALERTA DE VIOLAÇÃO DE EXCLUSÃO MÚTUA (PROVA DE INSTRUMENTAÇÃO) -->
     <div id="violation-banner" class="violation-alert" style="display: none;">
@@ -738,24 +714,10 @@
         // PROCESSAMENTO DE EVENTOS RECEBIDOS
         // ==============================================
         function handleIncomingEvent(data) {
-            if (data.type === 'SCALE_CHANGED') {
-                currentScale = data.scale;
-                const scEl = document.getElementById('scale-select');
-                if (scEl) scEl.value = String(currentScale);
-                renderManualButtons(currentScale);
-                if (data.state) {
-                    handleIncomingEvent({ type: 'INIT', state: data.state, scale: data.scale });
-                }
-                return;
-            }
-
             // Evento INIT ou RESET
             if ((data.type === 'INIT' || data.type === 'RESET') && data.state) {
                 if (data.scale !== undefined) {
                     currentScale = data.scale;
-                    const scEl = document.getElementById('scale-select');
-                    if (scEl) scEl.value = String(currentScale);
-                    renderManualButtons(currentScale);
                 }
                 const s = data.state;
                 if (s.topology) {
@@ -829,7 +791,15 @@
                 if (s.store) {
                     currentStoreState = s.store;
                     renderStorePanel();
-                    if (s.store.last_verifier) renderVerifierBox(s.store.last_verifier);
+                    if (s.store.last_verifier) {
+                        renderVerifierBox(s.store.last_verifier);
+                    } else if (data.type === 'RESET') {
+                        const vBox = document.getElementById('verifier-report-container');
+                        if (vBox) {
+                            vBox.innerHTML = '<p style="color:#94a3b8;">Clique em "✅ Auditar 4 Classes" para auditar Sync × Store.</p>';
+                        }
+                        setTp3Feedback('Pronto. Use os controles acima ou dispare carga para auditar R.');
+                    }
                 }
                 return;
             }
@@ -1004,7 +974,7 @@
             const container = document.getElementById('heatmap-container');
             if (!container) return;
 
-            // Determina a lista de nós esperados com base na escala ativa (5 ou 10)
+            // Determina a lista de nós esperados (escala fixa de 5 nós)
             const scale = currentScale || 5;
             const targetNodes = [];
             for (let i = 1; i <= scale; i++) {
@@ -1318,82 +1288,13 @@
         // ==============================================
         // CONTROLE DE CARGA E CENÁRIOS DE TESTE
         // ==============================================
-        function renderManualButtons(scale) {
-            const group = document.getElementById('manual-nodes-group');
-            if (!group) return;
-            let html = '';
-            for (let i = 1; i <= scale; i++) {
-                html += `<button class="btn-node-step" onclick="triggerManualStep('node${i}')">⚡ Nó ${i}</button> `;
-            }
-            if (scale === 10) {
-                html += `
-                    <button class="btn-node-step btn-contest" onclick="triggerConcurrentContest(['node3', 'node8'])">⚡ Disputar Nós 3 e 8</button>
-                    <button class="btn-node-step btn-contest" onclick="triggerConcurrentContest(['node2', 'node6', 'node10'])">⚡ Disputar Nós 2, 6 e 10</button>
-                `;
-            } else {
-                html += `
-                    <button class="btn-node-step btn-contest" onclick="triggerConcurrentContest(['node3', 'node5'])">⚡ Disputar Nós 3 e 5</button>
-                    <button class="btn-node-step btn-contest" onclick="triggerConcurrentContest(['node2', 'node3', 'node4'])">⚡ Disputar Nós 2, 3 e 4</button>
-                `;
-            }
-            group.innerHTML = html;
-            setManualButtonsDisabled(isWorkloadRunning);
-        }
-
-        function setManualButtonsDisabled(disabled) {
-            const group = document.getElementById('manual-nodes-group');
-            if (!group) return;
-            const buttons = group.querySelectorAll('button');
-            buttons.forEach(b => {
-                b.disabled = disabled;
-            });
-            const hint = document.getElementById('manual-status-hint');
-            if (hint) {
-                if (disabled) {
-                    hint.innerHTML = '<span style="color: #f39c12; font-weight: bold;">⏳ Botões desativados durante execução de teste</span>';
-                } else {
-                    hint.innerHTML = '<span style="color: #94a3b8;">Clique nos nós para disparar acessos individuais ou disputas concorrentes.</span>';
-                }
-            }
-        }
-
-        async function onScaleChange(scaleVal) {
-            const scale = parseInt(scaleVal, 10);
-            currentScale = scale;
-            renderManualButtons(scale);
-            renderHeatmap();
-            addLog(`[ESCALA] Reconfigurando cluster para ${scale} nós...`, "system");
-            try {
-                const resp = await fetch('/api/cluster/scale', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ scale })
-                });
-                let d = null;
-                try {
-                    d = await resp.json();
-                } catch (_) {
-                    const txt = await resp.text();
-                    throw new Error(txt || `HTTP ${resp.status}`);
-                }
-                if (!resp.ok) {
-                    throw new Error((d && d.error) ? d.error : `HTTP ${resp.status}`);
-                }
-                if (d && d.state) {
-                    handleIncomingEvent({ type: 'INIT', state: d.state, scale });
-                }
-                addLog(`[ESCALA] Cluster com ${scale} nós ativo com sucesso.`, "system");
-            } catch (e) {
-                console.error("Erro ao alterar escala:", e);
-                addLog(`[ERRO] Falha ao reconfigurar escala: ${e.message || e}`, "system");
-            }
-        }
+        let singleWriteCursor = 0;
 
         async function toggleWorkload() {
             const btn = document.getElementById('btn-run-workload');
             if (!isWorkloadRunning) {
                 const scenario = document.getElementById('scenario-select').value;
-                const scale = parseInt(document.getElementById('scale-select').value, 10) || currentScale;
+                const scale = 5;
                 const numReqs = parseInt(document.getElementById('req-count').value, 10) || 5;
 
                 if (scenario !== 'disabled') {
@@ -1410,7 +1311,7 @@
                     isWorkloadRunning = true;
                     btn.innerText = "⏹️ Parar Teste";
                     btn.className = "btn-danger";
-                    setManualButtonsDisabled(true);
+                    updateWorkloadUI({ running: true, completed: 0, total: d.total || 0 });
                 } else {
                     alert(d.error || "Erro ao iniciar carga.");
                 }
@@ -1419,26 +1320,31 @@
                 isWorkloadRunning = false;
                 btn.innerText = "▶️ Iniciar Teste";
                 btn.className = "btn-success";
-                setManualButtonsDisabled(false);
+                updateWorkloadUI({ running: false, completed: 0, total: 0, message: "Pronto" });
             }
         }
 
-        async function triggerManualStep(nodeId) {
-            if (isWorkloadRunning) return;
-            await fetch('/api/workload/start', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ scenario: 'step', scale: currentScale, node_id: nodeId })
-            });
-        }
-
-        async function triggerConcurrentContest(nodes) {
-            if (isWorkloadRunning) return;
-            await fetch('/api/workload/start', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ scenario: 'step', scale: currentScale, nodes: nodes })
-            });
+        async function triggerSingleWrite() {
+            if (isWorkloadRunning) return false;
+            const nodeId = `node${(singleWriteCursor % 5) + 1}`;
+            singleWriteCursor += 1;
+            try {
+                const resp = await fetch('/api/workload/start', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ scenario: 'step', scale: 5, node_id: nodeId })
+                });
+                const d = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    setTp3Feedback(d.error || 'Erro ao disparar escrita.', true);
+                    return false;
+                }
+                setTp3Feedback(`✍️ Escrita disparada via ${nodeId} (${currentStoreState.leader_id || 'Raft'}).`);
+                return true;
+            } catch (e) {
+                setTp3Feedback(`Erro de rede ao disparar escrita: ${e.message || e}`, true);
+                return false;
+            }
         }
 
         function updateWorkloadUI(status) {
@@ -1446,9 +1352,10 @@
             const btn = document.getElementById('btn-run-workload');
             const statusText = document.getElementById('workload-status-text');
             const progText = document.getElementById('workload-progress-text');
-            const scaleSelect = document.getElementById('scale-select');
             const scenarioSelect = document.getElementById('scenario-select');
             const reqCount = document.getElementById('req-count');
+            const singleBtn = document.getElementById('btn-single-write');
+            const armWriteBtn = document.getElementById('btn-arm-and-write');
 
             isWorkloadRunning = status.running;
             if (isWorkloadRunning) {
@@ -1456,7 +1363,6 @@
                 btn.className = "btn-danger";
                 statusText.innerText = "Executando";
                 statusText.style.color = "#f39c12";
-                if (scaleSelect) scaleSelect.disabled = true;
                 if (scenarioSelect) scenarioSelect.disabled = true;
                 if (reqCount) reqCount.disabled = true;
             } else {
@@ -1464,14 +1370,12 @@
                 btn.className = "btn-success";
                 statusText.innerText = status.message || "Pronto";
                 statusText.style.color = "#00ffcc";
-                if (scaleSelect) scaleSelect.disabled = false;
                 if (scenarioSelect) scenarioSelect.disabled = false;
                 if (reqCount) reqCount.disabled = false;
             }
+            if (singleBtn) singleBtn.disabled = isWorkloadRunning;
+            if (armWriteBtn) armWriteBtn.disabled = isWorkloadRunning;
             progText.innerText = `${status.completed || 0} / ${status.total || 0}`;
-
-            // Desativa os botões manuais enquanto qualquer teste estiver rodando
-            setManualButtonsDisabled(isWorkloadRunning);
         }
 
         async function resetAllMetrics() {
@@ -1901,8 +1805,6 @@
                 document.getElementById('player-session-name').innerText = cleanName;
                 document.getElementById('player-bar').style.display = 'flex';
                 document.getElementById('test-controls-bar').style.display = 'none';
-                const manualBar = document.getElementById('manual-controls-bar');
-                if (manualBar) manualBar.style.display = 'none';
 
                 const slider = document.getElementById('replay-slider');
                 slider.max = replayEvents.length - 1;
@@ -2118,8 +2020,6 @@
             replayNodeLastEventTime = {};
             document.getElementById('player-bar').style.display = 'none';
             document.getElementById('test-controls-bar').style.display = 'flex';
-            const manualBar = document.getElementById('manual-controls-bar');
-            if (manualBar) manualBar.style.display = 'flex';
             addLog("[REPLAY] Modo Replay encerrado. Conectado ao cluster ao vivo.", "system");
 
             // Limpa dados residuais de replay na linha do tempo e no gráfico
@@ -2139,7 +2039,6 @@
 
         // Inicialização imediata ao carregar a página
         window.addEventListener('DOMContentLoaded', () => {
-            renderManualButtons(currentScale);
             renderTopology();
             connectWS();
         });
@@ -2208,6 +2107,17 @@
                     : 'tp3-status-pill pill-warn';
             }
 
+            const quorumBanner = document.getElementById('quorum-loss-banner');
+            const quorumText = document.getElementById('quorum-loss-text');
+            if (quorumBanner && quorumText) {
+                if (ids.length > 0 && aliveCount < majority) {
+                    quorumText.innerText = `🔒 Quórum Perdido (${aliveCount}/${totalCount} réplicas ativas) — Sistema CP pausado por segurança. Escritas bloqueadas (eleição Raft em andamento; termo pode subir) até restaurar maioria (≥ ${majority}/${totalCount}).`;
+                    quorumBanner.style.display = 'flex';
+                } else {
+                    quorumBanner.style.display = 'none';
+                }
+            }
+
             const armedHooks = [];
             ids.forEach(id => {
                 const hk = replicas[id]?.active_hooks || [];
@@ -2255,21 +2165,6 @@
                     `;
                 }).join('');
             }
-
-            // Atualiza chips Crash/Reintegrar conforme estado vivo
-            ['store1', 'store2', 'store3'].forEach(sid => {
-                const btn = document.getElementById(`btn-store-toggle-${sid}`);
-                const rep = replicas[sid];
-                if (btn && rep) {
-                    if (rep.alive) {
-                        btn.className = 'tp3-chip-btn';
-                        btn.innerHTML = `<span class="tp3-chip-dot"></span><span>Derrubar ${sid}</span>`;
-                    } else {
-                        btn.className = 'tp3-chip-btn chip-crashed';
-                        btn.innerHTML = `<span class="tp3-chip-dot"></span><span>Reintegrar ${sid}</span>`;
-                    }
-                }
-            });
 
             // Histórico recente de R
             const histEl = document.getElementById('store-history-container');
@@ -2388,10 +2283,19 @@
             const data = await resp.json();
             if (!resp.ok) {
                 setTp3Feedback(data.error || 'Erro ao armar hook.', true);
-                return;
+                return false;
             }
             if (data.store) { currentStoreState = data.store; renderStorePanel(); }
             setTp3Feedback(`Hook armado em ${data.target}: ${body.hook}. Dispare um acesso agora.`);
+            return true;
+        }
+
+        async function armAndTriggerHook() {
+            if (isWorkloadRunning) return;
+            const ok = await armSelectedHook();
+            if (ok) {
+                await triggerSingleWrite();
+            }
         }
 
         async function clearAllHooks() {

@@ -639,6 +639,59 @@ class TestRaftUnit(unittest.TestCase):
         self.assertEqual(rep["lost_confirmed_count"], 0)
         self.assertTrue(rep["passed"])
 
+    def test_status_snapshot_exposes_recent_log(self):
+        node = self._make_node("store1")
+        node.role = "LEADER"
+        node.leader_id = "store1"
+        node.current_term = 2
+        node.log = [{"index": 1, "term": 1, "type": "NOOP", "leader_id": "store1"}]
+        for idx in range(2, 22):
+            node.log.append(
+                {
+                    "index": idx,
+                    "term": 2,
+                    "type": "WRITE",
+                    "request_id": f"c1-{idx:03d}",
+                    "fencing_token": idx - 1,
+                    "sync_node": f"node{((idx - 2) % 5) + 1}",
+                    "leader_id": "store1",
+                }
+            )
+        node.commit_index = 21
+        node._apply_committed_locked()
+
+        snap = node.get_status_snapshot()
+        recent_log = snap["recent_log"]
+        self.assertEqual(len(recent_log), 16)
+        self.assertEqual([e["index"] for e in recent_log], list(range(6, 22)))
+        self.assertTrue(all(e["type"] == "WRITE" for e in recent_log))
+
+        # Log curto (<= 16 entradas) inclui o NOOP inicial e todas as entradas WRITE aplicadas
+        node_short = self._make_node("store2")
+        node_short.role = "LEADER"
+        node_short.leader_id = "store2"
+        node_short.current_term = 1
+        node_short.log = [
+            {"index": 1, "term": 1, "type": "NOOP", "leader_id": "store2"},
+            {
+                "index": 2,
+                "term": 1,
+                "type": "WRITE",
+                "request_id": "c1-001",
+                "fencing_token": 1,
+                "sync_node": "node1",
+                "leader_id": "store2",
+            },
+        ]
+        node_short.commit_index = 2
+        node_short._apply_committed_locked()
+
+        short_log = node_short.get_status_snapshot()["recent_log"]
+        self.assertEqual(len(short_log), 2)
+        self.assertEqual(short_log[0]["type"], "NOOP")
+        self.assertEqual(short_log[1]["type"], "WRITE")
+        self.assertEqual(short_log[1]["request_id"], "c1-001")
+
 
 class TestRaftLocalClusterIntegration(unittest.TestCase):
     def setUp(self):
