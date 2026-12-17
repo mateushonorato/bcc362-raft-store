@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +41,24 @@ os.makedirs(SESSIONS_DIR, exist_ok=True)
 
 FIXED_SYNC_NODES = 5
 current_scale = FIXED_SYNC_NODES
+_control_executor = ThreadPoolExecutor(max_workers=12, thread_name_prefix="tp3-ctrl")
+
+
+async def _run_control(fn, *args):
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_control_executor, fn, *args)
+
+
+def _parallel_post_best_effort(urls_bodies: list[tuple[str, bytes]], timeout: float = 1.5) -> None:
+    if not urls_bodies:
+        return
+    with ThreadPoolExecutor(max_workers=min(8, len(urls_bodies))) as pool:
+        futs = [pool.submit(_send_sync_request, url, body, timeout) for url, body in urls_bodies]
+        for fut in futs:
+            try:
+                fut.result()
+            except Exception:
+                pass
 
 
 def parse_store_peers_map() -> dict[str, str]:
@@ -185,35 +204,28 @@ def _get_json_sync(url: str, timeout: float = 0.8) -> dict | None:
 
 def reset_nodes_and_observer(scale: int):
     nodes = [f"node{i}" for i in range(1, scale + 1)]
-    for node_id in nodes:
-        url = resolve_node_url(node_id)
-        try:
-            _send_sync_request(f"{url}/reset", b"{}", timeout=2.0)
-        except Exception:
-            pass
+    targets = [(f"{resolve_node_url(node_id)}/reset", b"{}") for node_id in nodes]
     obs_url = get_observer_url()
-    try:
-        _send_sync_request(f"{obs_url}/reset", b"{}", timeout=2.0)
-    except Exception:
-        pass
+    if obs_url:
+        targets.append((f"{obs_url}/reset", b"{}"))
+    _parallel_post_best_effort(targets, timeout=2.0)
 
 
 def reset_all_stores():
-    for sid, url in get_store_peers().items():
-        try:
-            _send_sync_request(f"{url}/admin/fault", json.dumps({"action": "reset"}).encode("utf-8"), timeout=2.0)
-        except Exception:
-            pass
+    body = json.dumps({"action": "reset"}).encode("utf-8")
+    targets = [(f"{url}/admin/fault", body) for url in get_store_peers().values()]
+    _parallel_post_best_effort(targets, timeout=2.0)
 
 
 def set_nodes_sync_enabled(nodes: list, enabled: bool):
-    for node_id in nodes:
-        url = resolve_node_url(node_id)
-        try:
-            body = json.dumps({"enabled": enabled}).encode("utf-8")
-            _send_sync_request(f"{url}/sync/set", body, timeout=2.0)
-        except Exception as e:
-            print(f"[WARN] Failed to set sync on {node_id}: {e}", flush=True)
+    body = json.dumps({"enabled": enabled}).encode("utf-8")
+    targets = [(f"{resolve_node_url(node_id)}/sync/set", body) for node_id in nodes]
+    _parallel_post_best_effort(targets, timeout=1.5)
+
+
+def clear_nodes_dashboard_queues_sync(nodes: list[str]):
+    targets = [(f"{resolve_node_url(node_id)}/dashboard/clear_queue", b"{}") for node_id in nodes]
+    _parallel_post_best_effort(targets, timeout=0.3)
 
 
 # ---------------------------------------------------------------------------
@@ -402,8 +414,13 @@ def _recompute_store_summary():
 def poll_stores_sync() -> dict:
     peers = get_store_peers()
     new_replicas = {}
-    for sid, url in peers.items():
-        st = _get_json_sync(f"{url}/store/status", timeout=0.6)
+    with ThreadPoolExecutor(max_workers=max(3, len(peers))) as pool:
+        futs = {
+            sid: pool.submit(_get_json_sync, f"{url}/store/status", 0.4)
+            for sid, url in peers.items()
+        }
+        statuses = {sid: fut.result() for sid, fut in futs.items()}
+    for sid, st in statuses.items():
         if st:
             new_replicas[sid] = {**st, "alive": True}
         else:
@@ -479,7 +496,7 @@ async def _store_poller_loop():
     last_sig = None
     while True:
         try:
-            snapshot = await asyncio.to_thread(poll_stores_sync)
+            snapshot = await _run_control(poll_stores_sync)
             sig = json.dumps(
                 {
                     "leader_id": snapshot.get("leader_id"),
@@ -534,6 +551,7 @@ app.mount("/static", StaticFiles(directory="dashboard/static"), name="static")
 # ---------------------------------------------------------------------------
 workload_tasks: list[asyncio.Task] = []
 workload_run_seq: int = 0
+workload_generation: int = 0
 workload_status: dict = {
     "running": False,
     "scenario": None,
@@ -579,11 +597,11 @@ def _send_observer_audit_sync(record: dict) -> None:
         pass
 
 
-async def run_node_workload(node_id: str, client_id: str, num_requests: int, min_sleep: float, max_sleep: float):
+async def run_node_workload(node_id: str, client_id: str, num_requests: int, min_sleep: float, max_sleep: float, gen: int | None = None):
     target_url = resolve_node_url(node_id)
     for seq in range(1, num_requests + 1):
-        if not workload_status["running"]:
-            break
+        if not workload_status["running"] or (gen is not None and workload_generation != gen):
+            return
         req_id = f"{client_id}-{seq:03d}"
         body = json.dumps({"resource": "R", "request_id": req_id, "client_id": client_id}).encode("utf-8")
         req_start = time.monotonic()
@@ -592,15 +610,17 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
         attempts_made = 0
 
         for attempt in range(1, 5):
-            if not workload_status["running"]:
-                break
+            if not workload_status["running"] or (gen is not None and workload_generation != gen):
+                return
             attempts_made = attempt
             att_start = time.monotonic()
             resp: dict = {}
             outcome = "UNKNOWN"
             http_code = 0
             try:
-                resp = await asyncio.to_thread(_send_sync_request, f"{target_url}/client/request", body, 12.0)
+                resp = await asyncio.to_thread(_send_sync_request, f"{target_url}/client/request", body, 6.0)
+                if not workload_status["running"] or (gen is not None and workload_generation != gen):
+                    return
                 http_code = int(resp.get("_http_code") or (200 if resp.get("status") == "COMMITTED" else 0))
                 if resp.get("status") == "COMMITTED":
                     outcome = "COMMITTED"
@@ -611,6 +631,8 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                     outcome = "UNKNOWN"
                     last_reason = resp.get("reason") or resp.get("status") or "UNKNOWN"
             except Exception as e:
+                if not workload_status["running"] or (gen is not None and workload_generation != gen):
+                    return
                 outcome = "UNKNOWN"
                 last_reason = str(e)
 
@@ -636,6 +658,8 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
             )
 
             if outcome == "COMMITTED":
+                if not workload_status["running"] or (gen is not None and workload_generation != gen):
+                    return
                 total_ms = (time.monotonic() - req_start) * 1000.0
                 await asyncio.to_thread(
                     _send_observer_audit_sync,
@@ -658,6 +682,8 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                     },
                 )
                 final_sent = True
+                if not workload_status["running"] or (gen is not None and workload_generation != gen):
+                    return
                 workload_status["completed"] += 1
                 await manager.broadcast({"type": "WORKLOAD_PROGRESS", "status": workload_status})
                 break
@@ -682,7 +708,7 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
 
             await asyncio.sleep(0.5)
 
-        if not final_sent and attempts_made > 0:
+        if not final_sent and attempts_made > 0 and workload_status["running"] and (gen is None or workload_generation == gen):
             total_ms = (time.monotonic() - req_start) * 1000.0
             await asyncio.to_thread(
                 _send_observer_audit_sync,
@@ -698,7 +724,7 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                 },
             )
 
-        if seq < num_requests and max_sleep > 0 and workload_status["running"]:
+        if seq < num_requests and max_sleep > 0 and workload_status["running"] and (gen is None or workload_generation == gen):
             await asyncio.sleep(random.uniform(min_sleep, max_sleep))
 
 
@@ -719,7 +745,7 @@ async def receive_event(request: Request):
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     await manager.connect(ws)
-    await asyncio.to_thread(poll_stores_sync)
+    await _run_control(poll_stores_sync)
     await ws.send_text(
         json.dumps(
             {
@@ -734,7 +760,7 @@ async def websocket_endpoint(ws: WebSocket):
         while True:
             data = await ws.receive_text()
             if data == "GET_STATE":
-                await asyncio.to_thread(poll_stores_sync)
+                await _run_control(poll_stores_sync)
                 await ws.send_text(
                     json.dumps(
                         {
@@ -783,14 +809,28 @@ def crash_store_sync(store_id: str) -> dict:
     url = peers.get(store_id)
     if not url:
         raise ValueError(f"Store desconhecido: {store_id}")
+    crashed_cleanly = False
     try:
-        _send_sync_request(f"{url}/admin/fault", json.dumps({"action": "crash"}).encode("utf-8"), timeout=2.0)
+        resp = _send_sync_request(f"{url}/admin/fault", json.dumps({"action": "crash"}).encode("utf-8"), timeout=1.5)
+        crashed_cleanly = isinstance(resp, dict) and resp.get("status") == "crashing"
     except Exception:
         cname = _docker_container_name_for_store(store_id)
         if cname:
             subprocess.run(["docker", "kill", cname], capture_output=True, text=True, timeout=5)
-    time.sleep(0.15)
-    snap = poll_stores_sync()
+    if crashed_cleanly:
+        prev = cluster_state["store"]["replicas"].get(store_id, {})
+        cluster_state["store"]["replicas"][store_id] = {
+            **prev,
+            "store_id": store_id,
+            "role": "CRASHED",
+            "active_hooks": [],
+            "alive": False,
+        }
+        _recompute_store_summary()
+        snap = json.loads(json.dumps(cluster_state["store"]))
+    else:
+        time.sleep(0.15)
+        snap = poll_stores_sync()
     return {"status": "crashed", "store_id": store_id, "store": snap}
 
 
@@ -835,10 +875,14 @@ def recover_store_sync(store_id: str) -> dict:
     return {"status": "recovered", "store_id": store_id, "store": snap}
 
 
+_crash_leader_lock = asyncio.Lock()
+_last_leader_crash_mono: float = 0.0
+
+
 @app.post("/api/store/crash/{store_id}")
 async def api_crash_store(store_id: str):
     try:
-        res = await asyncio.to_thread(crash_store_sync, store_id)
+        res = await _run_control(crash_store_sync, store_id)
         msg = f"[{store_id}] 💀 CRASH F2 provocado via Dashboard"
         append_dashboard_log(msg, sender=store_id, kw_hint="CRASH")
         await broadcast_and_record(
@@ -858,7 +902,7 @@ async def api_crash_store(store_id: str):
 @app.post("/api/store/recover/{store_id}")
 async def api_recover_store(store_id: str):
     try:
-        res = await asyncio.to_thread(recover_store_sync, store_id)
+        res = await _run_control(recover_store_sync, store_id)
         msg = f"[{store_id}] 🔄 REINTEGRAÇÃO iniciada via Dashboard (catch-up Raft)"
         append_dashboard_log(msg, sender=store_id, kw_hint="STORE")
         await broadcast_and_record(
@@ -887,7 +931,7 @@ def recover_all_stores_sync() -> dict:
 @app.post("/api/store/recover-all")
 async def api_recover_all_stores():
     try:
-        res = await asyncio.to_thread(recover_all_stores_sync)
+        res = await _run_control(recover_all_stores_sync)
         rec_list = res.get("recovered", [])
         msg = (
             f"[STORE] 🔄 Todas as réplicas restauradas: {', '.join(rec_list)}"
@@ -911,29 +955,45 @@ async def api_recover_all_stores():
 
 @app.post("/api/store/crash-leader")
 async def api_crash_leader():
-    snap = await asyncio.to_thread(poll_stores_sync)
-    leader_id = snap.get("leader_id")
-    if not leader_id:
-        return JSONResponse(status_code=409, content={"error": "Nenhum líder Raft ativo no momento."})
-    res = await asyncio.to_thread(crash_store_sync, leader_id)
-    msg = f"[{leader_id}] 👑💀 Líder Raft derrubado via Dashboard (disparando eleição)"
-    append_dashboard_log(msg, sender=leader_id, kw_hint="CRASH")
-    await broadcast_and_record(
-        {
-            "type": "LOG",
-            "node_id": leader_id,
-            "message": msg,
-            "ts": datetime.now().astimezone().isoformat(),
-        }
-    )
-    await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
-    return res
+    global _last_leader_crash_mono
+    if _crash_leader_lock.locked():
+        return JSONResponse(
+            status_code=429,
+            content={"error": "Queda de líder já em andamento; aguarde a eleição estabilizar."},
+        )
+    async with _crash_leader_lock:
+        if (time.monotonic() - _last_leader_crash_mono) < 1.5:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Queda de líder já em andamento; aguarde a eleição estabilizar."},
+            )
+        replicas = cluster_state["store"].get("replicas", {})
+        leader_id = cluster_state["store"].get("leader_id")
+        if not leader_id or not replicas.get(leader_id, {}).get("alive"):
+            snap = await _run_control(poll_stores_sync)
+            leader_id = snap.get("leader_id")
+        if not leader_id:
+            return JSONResponse(status_code=409, content={"error": "Nenhum líder Raft ativo no momento."})
+        _last_leader_crash_mono = time.monotonic()
+        res = await _run_control(crash_store_sync, leader_id)
+        msg = f"[{leader_id}] 👑💀 Líder Raft derrubado via Dashboard (disparando eleição)"
+        append_dashboard_log(msg, sender=leader_id, kw_hint="CRASH")
+        await broadcast_and_record(
+            {
+                "type": "LOG",
+                "node_id": leader_id,
+                "message": msg,
+                "ts": datetime.now().astimezone().isoformat(),
+            }
+        )
+        await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": res["store"]})
+        return res
 
 
 @app.post("/api/store/hook")
 async def api_arm_store_hook(request: Request):
     body = await request.json()
-    snap = await asyncio.to_thread(poll_stores_sync)
+    snap = await _run_control(poll_stores_sync)
     target_id = body.get("store_id") or snap.get("leader_id")
     if not target_id:
         return JSONResponse(status_code=409, content={"error": "Nenhum líder Raft ativo para armar hook."})
@@ -949,8 +1009,8 @@ async def api_arm_store_hook(request: Request):
         "replicate_to_n": int(body.get("replicate_to_n", 0)),
         "trigger_after": int(body.get("trigger_after", 1)),
     }
-    resp = await asyncio.to_thread(_send_sync_request, f"{url}/admin/fault", json.dumps(payload).encode("utf-8"), 3.0)
-    new_snap = await asyncio.to_thread(poll_stores_sync)
+    resp = await _run_control(_send_sync_request, f"{url}/admin/fault", json.dumps(payload).encode("utf-8"), 3.0)
+    new_snap = await _run_control(poll_stores_sync)
     msg = f"[{target_id}] 🪝 Hook F2 armado: {payload['hook']} (mode={payload['mode']}, rep_n={payload['replicate_to_n']})"
     append_dashboard_log(msg, sender=target_id, kw_hint="STORE")
     await broadcast_and_record(
@@ -967,19 +1027,17 @@ async def api_arm_store_hook(request: Request):
 
 @app.post("/api/store/clear-hooks")
 async def api_clear_hooks():
-    for sid, url in get_store_peers().items():
-        try:
-            await asyncio.to_thread(_send_sync_request, f"{url}/admin/fault", json.dumps({"action": "clear_hooks"}).encode("utf-8"), 2.0)
-        except Exception:
-            pass
-    snap = await asyncio.to_thread(poll_stores_sync)
+    body = json.dumps({"action": "clear_hooks"}).encode("utf-8")
+    targets = [(f"{url}/admin/fault", body) for url in get_store_peers().values()]
+    await _run_control(_parallel_post_best_effort, targets, 1.5)
+    snap = await _run_control(poll_stores_sync)
     await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": snap})
     return {"status": "ok", "store": snap}
 
 
 @app.post("/api/store/test-fencing")
 async def api_test_fencing():
-    snap = await asyncio.to_thread(poll_stores_sync)
+    snap = await _run_control(poll_stores_sync)
     max_fence = int(snap.get("max_fencing_token", 0))
     node1_url = resolve_node_url("node1")
 
@@ -1052,7 +1110,7 @@ async def api_test_fencing():
             "reason": resp.get("reason", stale_outcome),
         },
     )
-    new_snap = await asyncio.to_thread(poll_stores_sync)
+    new_snap = await _run_control(poll_stores_sync)
     msg = f"[node1] 🛡️ Teste Fencing F1 (req={req_id}, token={stale_token} < max={max_fence}) -> {resp.get('status')}"
     append_dashboard_log(msg, sender="node1", kw_hint="FENCING")
     await broadcast_and_record(
@@ -1071,7 +1129,7 @@ async def api_test_fencing():
 async def api_run_verifier():
     obs_url = get_observer_url()
     store_urls = list(get_store_peers().values())
-    report = await asyncio.to_thread(
+    report = await _run_control(
         tp3_verifier.collect_and_verify,
         obs_url,
         store_urls,
@@ -1089,7 +1147,7 @@ async def api_run_verifier():
 # ---------------------------------------------------------------------------
 @app.post("/api/workload/start")
 async def start_workload(request: Request):
-    global workload_tasks, workload_status
+    global workload_tasks, workload_status, workload_generation
     if workload_status["running"]:
         return JSONResponse(status_code=400, content={"error": "Um teste já está em execução."})
 
@@ -1100,6 +1158,8 @@ async def start_workload(request: Request):
     nodes = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
     run_tag = _next_workload_run_tag()
 
+    workload_generation += 1
+    gen = workload_generation
     workload_tasks.clear()
     workload_status["running"] = True
     workload_status["scenario"] = scenario
@@ -1111,59 +1171,65 @@ async def start_workload(request: Request):
         workload_status["message"] = f"Executando escrita: {', '.join(targets)}"
         for target in targets:
             workload_tasks.append(
-                asyncio.create_task(run_node_workload(target, f"write-{run_tag}-{target}", 1, 0, 0))
+                asyncio.create_task(run_node_workload(target, f"write-{run_tag}-{target}", 1, 0, 0, gen=gen))
             )
     elif scenario == "disabled":
-        await asyncio.to_thread(set_nodes_sync_enabled, nodes, False)
+        await _run_control(set_nodes_sync_enabled, nodes, False)
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"⚠️ Prova de Instrumentação (Sync OFF, {len(nodes)} nós, {num_reqs} reqs/nó)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"disabled-{run_tag}-{n}", num_reqs, 0.0, 0.0)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"disabled-{run_tag}-{n}", num_reqs, 0.0, 0.0, gen=gen)))
     elif scenario == "contention":
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"Alta Contenção ({len(nodes)} nós, {num_reqs} reqs/nó, sleep=0s)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"contention-{run_tag}-{n}", num_reqs, 0.0, 0.05)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"contention-{run_tag}-{n}", num_reqs, 0.0, 0.05, gen=gen)))
     elif scenario == "skewed":
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"Carga Desigual / Localidade ({len(nodes)} nós)"
         for n in nodes:
             if n in ["node1", "node2"]:
-                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 0.1, 0.3)))
+                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 0.1, 0.3, gen=gen)))
             else:
-                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 2.0, 4.0)))
+                workload_tasks.append(asyncio.create_task(run_node_workload(n, f"skewed-{run_tag}-{n}", num_reqs, 2.0, 4.0, gen=gen)))
     else:
         workload_status["total"] = len(nodes) * num_reqs
         workload_status["message"] = f"Carga Normal ({len(nodes)} nós, {num_reqs} reqs/nó, 0.4–1.4s)"
         for n in nodes:
-            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"normal-{run_tag}-{n}", num_reqs, 0.4, 1.4)))
+            workload_tasks.append(asyncio.create_task(run_node_workload(n, f"normal-{run_tag}-{n}", num_reqs, 0.4, 1.4, gen=gen)))
 
     await manager.broadcast({"type": "WORKLOAD_START", "status": workload_status})
 
-    async def _monitor_completion():
+    async def _monitor_completion(expected_gen: int, run_scenario: str, run_nodes: list[str]):
         try:
-            await asyncio.gather(*workload_tasks)
+            await asyncio.gather(*list(workload_tasks), return_exceptions=True)
         except asyncio.CancelledError:
             pass
         finally:
-            if scenario == "disabled":
-                await asyncio.to_thread(set_nodes_sync_enabled, nodes, True)
-            workload_status["running"] = False
-            workload_status["message"] = f"Teste '{scenario}' finalizado."
-            await manager.broadcast({"type": "WORKLOAD_DONE", "status": workload_status})
+            if workload_generation == expected_gen:
+                if run_scenario == "disabled":
+                    await _run_control(set_nodes_sync_enabled, run_nodes, True)
+                workload_status["running"] = False
+                workload_status["message"] = f"Teste '{run_scenario}' finalizado."
+                await manager.broadcast({"type": "WORKLOAD_DONE", "status": workload_status})
 
-    asyncio.create_task(_monitor_completion())
+    asyncio.create_task(_monitor_completion(gen, scenario, nodes))
     return {"status": "started", "scenario": scenario, "scale": scale, "total": workload_status["total"]}
 
 
 @app.post("/api/workload/stop")
 async def stop_workload():
+    global workload_generation
+    workload_generation += 1
+    prev_scenario = workload_status.get("scenario")
     workload_status["running"] = False
-    for t in workload_tasks:
+    for t in list(workload_tasks):
         t.cancel()
     workload_tasks.clear()
-    nodes = [f"node{i}" for i in range(1, current_scale + 1)]
-    await asyncio.to_thread(set_nodes_sync_enabled, nodes, True)
+    nodes = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
+    if prev_scenario == "disabled":
+        await _run_control(set_nodes_sync_enabled, nodes, True)
+    await _run_control(clear_nodes_dashboard_queues_sync, nodes)
     workload_status["message"] = "Teste abortado pelo usuário."
     await manager.broadcast({"type": "WORKLOAD_DONE", "status": workload_status})
     return {"status": "stopped"}
@@ -1176,17 +1242,25 @@ async def get_workload_status():
 
 @app.post("/api/reset")
 async def reset_metrics():
-    global cluster_state, workload_run_seq
-    snap = await asyncio.to_thread(poll_stores_sync)
+    global cluster_state, workload_run_seq, workload_generation
+    workload_generation += 1
+    workload_status["running"] = False
+    workload_status["completed"] = 0
+    workload_status["total"] = 0
+    workload_status["message"] = "Pronto"
+    for t in list(workload_tasks):
+        t.cancel()
+    workload_tasks.clear()
+    snap = await _run_control(poll_stores_sync)
     if any(not info.get("alive") for info in snap.get("replicas", {}).values()):
-        await asyncio.to_thread(recover_all_stores_sync)
+        await _run_control(recover_all_stores_sync)
     active_nodes = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
-    await asyncio.to_thread(set_nodes_sync_enabled, active_nodes, True)
-    await asyncio.to_thread(reset_nodes_and_observer, FIXED_SYNC_NODES)
-    await asyncio.to_thread(reset_all_stores)
+    await _run_control(set_nodes_sync_enabled, active_nodes, True)
+    await _run_control(reset_nodes_and_observer, FIXED_SYNC_NODES)
+    await _run_control(reset_all_stores)
     workload_run_seq = 0
     await asyncio.sleep(0.9)
-    await asyncio.to_thread(poll_stores_sync)
+    await _run_control(poll_stores_sync)
 
     cluster_state["metrics"] = {
         "total_messages": 0,
@@ -1202,7 +1276,7 @@ async def reset_metrics():
     cluster_state["topology"]["known_nodes"] = [f"node{i}" for i in range(1, FIXED_SYNC_NODES + 1)]
     cluster_state["topology"]["edges"] = {f"node{i}": "node1" for i in range(2, FIXED_SYNC_NODES + 1)}
     cluster_state["store"]["last_verifier"] = None
-    await manager.broadcast({"type": "RESET", "state": cluster_state})
+    await manager.broadcast({"type": "RESET", "state": cluster_state, "workload": workload_status})
     return {"status": "ok", "state": cluster_state}
 
 

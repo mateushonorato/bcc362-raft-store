@@ -235,8 +235,8 @@ class RaftStoreNode:
         # Pool para ReadIndex e replicação pontual de hooks (RequestVote usa threads por peer)
         self.rpc_pool = ThreadPoolExecutor(max_workers=max(6, len(self.remote_peers) * 4))
 
-        # Telemetria assíncrona para Dashboard
-        self.dashboard_queue: queue.Queue = queue.Queue(maxsize=1000)
+        # Telemetria assíncrona para Dashboard (drop-oldest evita atraso acumulado)
+        self.dashboard_queue: queue.Queue = queue.Queue(maxsize=40)
         if self.dashboard_url:
             threading.Thread(target=self._dashboard_worker, daemon=True).start()
 
@@ -373,7 +373,7 @@ class RaftStoreNode:
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=1.0) as resp:
+                with urllib.request.urlopen(req, timeout=0.4) as resp:
                     resp.read()
             except Exception:
                 pass
@@ -387,7 +387,15 @@ class RaftStoreNode:
         try:
             self.dashboard_queue.put_nowait(item)
         except queue.Full:
-            pass
+            try:
+                self.dashboard_queue.get_nowait()
+                self.dashboard_queue.task_done()
+            except queue.Empty:
+                pass
+            try:
+                self.dashboard_queue.put_nowait(item)
+            except queue.Full:
+                pass
 
     def log_raft(self, stage: str, msg: str) -> None:
         print(

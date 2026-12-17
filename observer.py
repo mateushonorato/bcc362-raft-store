@@ -11,6 +11,7 @@ Mantém o papel passivo de instrumentação do TP2:
 
 import json
 import os
+import queue
 import signal
 import threading
 import time
@@ -19,26 +20,58 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://dashboard:8080")
 
+_dashboard_queue: queue.Queue = queue.Queue(maxsize=40)
+_dashboard_worker_lock = threading.Lock()
+_dashboard_worker_started = False
+
+
+def _dashboard_worker_loop():
+    while True:
+        payload = _dashboard_queue.get()
+        try:
+            url = DASHBOARD_URL
+            if url:
+                body = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{url}/event",
+                    data=body,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=0.4) as resp:
+                    resp.read()
+        except Exception:
+            pass
+        finally:
+            _dashboard_queue.task_done()
+
+
+def _ensure_dashboard_worker():
+    global _dashboard_worker_started
+    if _dashboard_worker_started:
+        return
+    with _dashboard_worker_lock:
+        if not _dashboard_worker_started:
+            threading.Thread(target=_dashboard_worker_loop, daemon=True).start()
+            _dashboard_worker_started = True
+
 
 def notify_dashboard(payload):
     if not DASHBOARD_URL:
         return
-
-    def _send():
+    _ensure_dashboard_worker()
+    try:
+        _dashboard_queue.put_nowait(payload)
+    except queue.Full:
         try:
-            body = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(
-                f"{DASHBOARD_URL}/event",
-                data=body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=1.0) as resp:
-                resp.read()
-        except Exception:
+            _dashboard_queue.get_nowait()
+            _dashboard_queue.task_done()
+        except queue.Empty:
             pass
-
-    threading.Thread(target=_send, daemon=True).start()
+        try:
+            _dashboard_queue.put_nowait(payload)
+        except queue.Full:
+            pass
 
 
 # ---------------------------------------------------------------------------

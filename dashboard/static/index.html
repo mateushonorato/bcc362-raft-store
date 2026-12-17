@@ -145,7 +145,7 @@
 
         <div class="test-select-group" id="req-count-group">
             <label for="req-count" style="font-size: 0.85em; color: #aaa;">Reqs/nó:</label>
-            <input type="number" id="req-count" min="1" max="50" value="5">
+            <input type="number" id="req-count" min="1" max="200" value="5">
         </div>
 
         <button class="btn-success" id="btn-run-workload" onclick="toggleWorkload()">▶️ Iniciar Teste</button>
@@ -294,8 +294,8 @@
                     <span class="tp3-hint">Derrube um seguidor (0 ms) ou o líder (~0,7 s) aqui ou direto em cada réplica abaixo.</span>
                 </div>
                 <div class="store-fault-actions">
-                    <button class="btn-danger" onclick="crashLeader()">👑 Derrubar Líder</button>
-                    <button class="tp3-btn-outline" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
+                    <button class="btn-danger" id="btn-crash-leader" onclick="crashLeader()">👑 Derrubar Líder</button>
+                    <button class="tp3-btn-outline" id="btn-recover-all" onclick="recoverAllStores()">🔄 Restaurar Todas</button>
                 </div>
             </div>
 
@@ -513,8 +513,11 @@
         let replaySessionStartSec = 0;
         let replaySessionEndSec = 0;
 
-        // Orquestrador de Carga
+        // Orquestrador de Carga & Travas Anti-Duplo-Clique
         let isWorkloadRunning = false;
+        let workloadStopInFlight = false;
+        let crashLeaderInFlight = false;
+        const storeActionInFlight = new Set();
 
         // Taxa de mensagens para o gráfico (apenas em modo ao vivo)
         let windowMsgs = 0;
@@ -537,8 +540,28 @@
         let renderId = 0;
         let isRenderingMermaid = false;
         let queuedRender = false;
+        let topoRenderTimer = null;
+        let lastTopoRenderMs = 0;
+
+        function scheduleTopologyRender() {
+            const now = Date.now();
+            const elapsed = now - lastTopoRenderMs;
+            if (elapsed >= 150 && !topoRenderTimer) {
+                lastTopoRenderMs = now;
+                renderTopology();
+                return;
+            }
+            if (!topoRenderTimer) {
+                topoRenderTimer = setTimeout(() => {
+                    topoRenderTimer = null;
+                    lastTopoRenderMs = Date.now();
+                    renderTopology();
+                }, Math.max(20, 150 - elapsed));
+            }
+        }
 
         async function renderTopology() {
+            lastTopoRenderMs = Date.now();
             if (isRenderingMermaid) {
                 queuedRender = true;
                 return;
@@ -805,7 +828,7 @@
                 if (data.in_cs !== undefined) {
                     updateNodesInCS(data.in_cs);
                 }
-                renderTopology();
+                scheduleTopologyRender();
             }
 
             // 2. Fila Distribuída (next_queue)
@@ -818,7 +841,7 @@
                     } else {
                         delete currentNextQueues[node];
                     }
-                    renderTopology();
+                    scheduleTopologyRender();
                 }
             }
 
@@ -834,16 +857,16 @@
                 } else if (msg.includes("TOKEN")) {
                     addTimeline("TOKEN", "Posse de Token transferida", sender);
                     if (data.token_holder) currentTokenHolder = data.token_holder;
-                    renderTopology();
+                    scheduleTopologyRender();
                 } else if (msg.includes("REQUEST")) {
                     addTimeline("REQUEST", "Requisição de CS", sender);
                 } else if (msg.includes("ENTER")) {
                     currentNodesInCS.add(sender);
                     addTimeline("ENTER", "Entrou na Seção Crítica", sender);
-                    renderTopology();
+                    scheduleTopologyRender();
                 } else if (msg.includes("EXIT") || msg.includes("RELEASE")) {
                     currentNodesInCS.delete(sender);
-                    renderTopology();
+                    scheduleTopologyRender();
                 } else if (msg.includes("COMMITTED")) {
                     csEntries++;
                     document.getElementById('cs-entries').innerText = csEntries;
@@ -872,7 +895,7 @@
                 } else if (data.event === 'END') {
                     currentNodesInCS.delete(data.node_id);
                 }
-                renderTopology();
+                scheduleTopologyRender();
                 if (data.overlap) {
                     overlapCount++;
                     const ovStat = document.getElementById('overlap-stat');
@@ -890,7 +913,7 @@
             if (data.type === 'WAIT_TIME' && data.wait_ms !== undefined) {
                 if (!nodeWaitTimes[sender]) nodeWaitTimes[sender] = [];
                 nodeWaitTimes[sender].push(data.wait_ms);
-                renderHeatmap();
+                scheduleHeatmapRender();
                 updateCalculatedMetrics();
             }
         }
@@ -910,7 +933,28 @@
         // ==============================================
         // HEATMAP DE ESPERA POR NÓ
         // ==============================================
+        let heatmapRenderTimer = null;
+        let lastHeatmapRenderMs = 0;
+
+        function scheduleHeatmapRender() {
+            const now = Date.now();
+            const elapsed = now - lastHeatmapRenderMs;
+            if (elapsed >= 200 && !heatmapRenderTimer) {
+                lastHeatmapRenderMs = now;
+                renderHeatmap();
+                return;
+            }
+            if (!heatmapRenderTimer) {
+                heatmapRenderTimer = setTimeout(() => {
+                    heatmapRenderTimer = null;
+                    lastHeatmapRenderMs = Date.now();
+                    renderHeatmap();
+                }, Math.max(20, 200 - elapsed));
+            }
+        }
+
         function renderHeatmap() {
+            lastHeatmapRenderMs = Date.now();
             const container = document.getElementById('heatmap-container');
             if (!container) return;
 
@@ -1140,11 +1184,18 @@
                     alert(d.error || "Erro ao iniciar carga.");
                 }
             } else {
-                await fetch('/api/workload/stop', { method: 'POST' });
-                isWorkloadRunning = false;
-                btn.innerText = "▶️ Iniciar Teste";
-                btn.className = "btn-success";
-                updateWorkloadUI({ running: false, completed: 0, total: 0, message: "Pronto" });
+                if (workloadStopInFlight) return;
+                workloadStopInFlight = true;
+                btn.disabled = true;
+                btn.innerText = "⏳ Parando...";
+                try {
+                    await fetch('/api/workload/stop', { method: 'POST' });
+                    isWorkloadRunning = false;
+                    updateWorkloadUI({ running: false, completed: 0, total: 0, message: "Teste abortado pelo usuário." });
+                } finally {
+                    workloadStopInFlight = false;
+                    btn.disabled = false;
+                }
             }
         }
 
@@ -1956,9 +2007,14 @@
                     const roleClass = `store-card-${role.toLowerCase()}`;
                     const roleEmoji = role === 'LEADER' ? '👑' : (role === 'CRASHED' ? '💀' : (role === 'CANDIDATE' ? '🟠' : '🔵'));
                     const hooksTxt = (r.active_hooks && r.active_hooks.length > 0) ? r.active_hooks.join(', ') : 'nenhum';
+                    const isPending = storeActionInFlight.has(sid);
                     const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
-                    const btnLbl = isAlive ? `Derrubar ${sid}` : `🔄 Reintegrar ${sid}`;
-                    const disabledAttr = isReplayMode ? 'disabled title="Desabilitado no Modo Replay"' : '';
+                    const btnLbl = isPending
+                        ? (isAlive ? `⏳ Derrubando ${sid}...` : `⏳ Reintegrando ${sid}...`)
+                        : (isAlive ? `Derrubar ${sid}` : `🔄 Reintegrar ${sid}`);
+                    const disabledAttr = (isReplayMode || isPending)
+                        ? `disabled title="${isReplayMode ? 'Desabilitado no Modo Replay' : 'Ação em andamento...'}"`
+                        : '';
                     return `
                         <div class="store-card ${roleClass}">
                             <div class="store-card-header">
@@ -2039,42 +2095,80 @@
         }
 
         async function crashLeader() {
-            const resp = await fetch('/api/store/crash-leader', { method: 'POST' });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setTp3Feedback(data.error || 'Erro ao derrubar líder.', true);
-                return;
+            if (crashLeaderInFlight) return;
+            crashLeaderInFlight = true;
+            const btn = document.getElementById('btn-crash-leader');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = '⏳ Derrubando líder...';
             }
-            if (data.store) { currentStoreState = data.store; renderStorePanel(); }
-            setTp3Feedback(`Líder derrubado (${data.store_id || 'store'}). Eleição Raft em curso...`);
+            setTp3Feedback('Derrubando líder Raft atual...');
+            try {
+                const resp = await fetch('/api/store/crash-leader', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    setTp3Feedback(data.error || 'Erro ao derrubar líder.', true);
+                    return;
+                }
+                if (data.store) { currentStoreState = data.store; renderStorePanel(); }
+                setTp3Feedback(`Líder derrubado (${data.store_id || 'store'}). Eleição Raft em curso...`);
+            } catch (e) {
+                setTp3Feedback(`Erro ao derrubar líder: ${e.message || e}`, true);
+            } finally {
+                setTimeout(() => {
+                    crashLeaderInFlight = false;
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerText = '👑 Derrubar Líder';
+                    }
+                }, 1500);
+            }
         }
 
         async function recoverAllStores() {
+            const btn = document.getElementById('btn-recover-all');
+            if (btn) btn.disabled = true;
             setTp3Feedback('Restaurando réplicas caídas e aguardando catch-up...');
-            const resp = await fetch('/api/store/recover-all', { method: 'POST' });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setTp3Feedback(data.error || 'Erro ao restaurar réplicas.', true);
-                return;
+            try {
+                const resp = await fetch('/api/store/recover-all', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    setTp3Feedback(data.error || 'Erro ao restaurar réplicas.', true);
+                    return;
+                }
+                if (data.store) { currentStoreState = data.store; renderStorePanel(); }
+                const rec = data.recovered || [];
+                setTp3Feedback(rec.length > 0 ? `Restauradas: ${rec.join(', ')}` : 'Todas as réplicas já estavam ativas.');
+            } catch (e) {
+                setTp3Feedback(`Erro ao restaurar réplicas: ${e.message || e}`, true);
+            } finally {
+                if (btn) btn.disabled = false;
             }
-            if (data.store) { currentStoreState = data.store; renderStorePanel(); }
-            const rec = data.recovered || [];
-            setTp3Feedback(rec.length > 0 ? `Restauradas: ${rec.join(', ')}` : 'Todas as réplicas já estavam ativas.');
         }
 
         async function toggleStoreCrashRecover(storeId) {
+            if (storeActionInFlight.has(storeId)) return;
+            storeActionInFlight.add(storeId);
+            renderStorePanel();
             const rep = (currentStoreState.replicas || {})[storeId];
             const isAlive = rep ? rep.alive : true;
             const endpoint = isAlive ? `/api/store/crash/${storeId}` : `/api/store/recover/${storeId}`;
             setTp3Feedback(`${isAlive ? 'Derrubando' : 'Reintegrando'} ${storeId}...`);
-            const resp = await fetch(endpoint, { method: 'POST' });
-            const data = await resp.json();
-            if (!resp.ok) {
-                setTp3Feedback(data.error || `Erro em ${storeId}`, true);
-                return;
+            try {
+                const resp = await fetch(endpoint, { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    setTp3Feedback(data.error || `Erro em ${storeId}`, true);
+                    return;
+                }
+                if (data.store) { currentStoreState = data.store; }
+                setTp3Feedback(`${storeId}: ${isAlive ? 'derrubado com sucesso.' : 'reintegrado ao cluster Raft.'}`);
+            } catch (e) {
+                setTp3Feedback(`Erro em ${storeId}: ${e.message || e}`, true);
+            } finally {
+                storeActionInFlight.delete(storeId);
+                renderStorePanel();
             }
-            if (data.store) { currentStoreState = data.store; renderStorePanel(); }
-            setTp3Feedback(`${storeId}: ${isAlive ? 'derrubado com sucesso.' : 'reintegrado ao cluster Raft.'}`);
         }
 
         async function armSelectedHook() {

@@ -117,8 +117,8 @@ class NaimiTrehelNode:
                     target=self._sender_worker, args=(peer_id, q), daemon=True
                 ).start()
 
-        # Fila assíncrona não-bloqueante para o Dashboard Web
-        self.dashboard_queue: queue.Queue = queue.Queue(maxsize=1000)
+        # Fila assíncrona não-bloqueante para o Dashboard Web (política drop-oldest evita lag acumulado)
+        self.dashboard_queue: queue.Queue = queue.Queue(maxsize=40)
         if DASHBOARD_URL:
             threading.Thread(target=self._dashboard_worker, daemon=True).start()
             if self.father:
@@ -140,12 +140,20 @@ class NaimiTrehelNode:
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=1.0) as resp:
+                with urllib.request.urlopen(req, timeout=0.4) as resp:
                     resp.read()
             except Exception:
                 pass
             finally:
                 self.dashboard_queue.task_done()
+
+    def clear_dashboard_queue(self):
+        while True:
+            try:
+                self.dashboard_queue.get_nowait()
+                self.dashboard_queue.task_done()
+            except queue.Empty:
+                break
 
     def notify_dashboard(self, event_type, payload):
         if not DASHBOARD_URL:
@@ -154,7 +162,15 @@ class NaimiTrehelNode:
         try:
             self.dashboard_queue.put_nowait(item)
         except queue.Full:
-            pass
+            try:
+                self.dashboard_queue.get_nowait()
+                self.dashboard_queue.task_done()
+            except queue.Empty:
+                pass
+            try:
+                self.dashboard_queue.put_nowait(item)
+            except queue.Full:
+                pass
 
     def _sender_worker(self, target_id, q):
         while True:
@@ -734,6 +750,7 @@ class NodeHandler(BaseHTTPRequestHandler):
                         q.task_done()
                     except Exception:
                         break
+            node.clear_dashboard_queue()
             print(
                 f"[RESET] node={NODE_ID} | father={node.father} | has_token={node.has_token}",
                 flush=True,
@@ -744,6 +761,9 @@ class NodeHandler(BaseHTTPRequestHandler):
                 "has_token": node.has_token,
                 "father": node.father,
             }
+        elif self.path == "/dashboard/clear_queue":
+            node.clear_dashboard_queue()
+            resp = {"status": "ok"}
         else:
             self.send_response(404)
             self.end_headers()
