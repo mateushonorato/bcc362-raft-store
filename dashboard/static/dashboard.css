@@ -334,6 +334,73 @@
     display: block;
 }
 
+.sync-click-hint {
+    font-size: 0.7em;
+    color: #94a3b8;
+    text-align: center;
+    line-height: 1.25;
+    margin-top: -3px;
+}
+
+.sync-node-btn {
+    cursor: pointer;
+    outline: none;
+}
+
+.sync-node-btn text {
+    user-select: none;
+    pointer-events: none;
+}
+
+.sync-node-core {
+    transition: filter 0.16s ease, stroke-width 0.16s ease;
+}
+
+.sync-node-hover-ring {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+}
+
+.sync-node-btn:hover .sync-node-core,
+.sync-node-btn:focus-visible .sync-node-core {
+    filter: brightness(1.22) drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
+}
+
+.sync-node-btn:hover .sync-node-hover-ring,
+.sync-node-btn:focus-visible .sync-node-hover-ring {
+    opacity: 0.9;
+}
+
+.sync-node-btn:active .sync-node-core {
+    filter: brightness(0.92);
+}
+
+.sync-node-btn.is-disabled {
+    cursor: not-allowed;
+}
+
+.sync-node-btn.is-disabled:hover .sync-node-core,
+.sync-node-btn.is-disabled:focus-visible .sync-node-core,
+.sync-node-btn.is-disabled:active .sync-node-core {
+    filter: none;
+}
+
+.sync-node-btn.is-disabled:hover .sync-node-hover-ring,
+.sync-node-btn.is-disabled:focus-visible .sync-node-hover-ring {
+    opacity: 0;
+}
+
+.sync-node-btn.is-pending .sync-node-pending-ring {
+    animation: sync-node-pulse 0.9s ease-in-out infinite;
+    pointer-events: none;
+}
+
+@keyframes sync-node-pulse {
+    0%, 100% { opacity: 0.95; }
+    50% { opacity: 0.25; }
+}
+
 .sync-zone-foot {
     font-size: 0.75em;
     color: #cbd5e1;

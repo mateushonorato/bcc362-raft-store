@@ -150,6 +150,8 @@ let workloadStopInFlight = false;
 let crashLeaderInFlight = false;
 const storeActionInFlight = new Set();
 let singleWriteCursor = 0;
+let singleWriteInFlight = false;
+let singleWriteTargetNode = null;
 let selectedScenario = 'normal';
 let selectedNumReqs = 5;
 
@@ -632,7 +634,8 @@ function renderLiveStagePanelHTML() {
                         <span>1. Cluster Sync (TP2)</span>
                         <span data-bind="stage-token-badge" style="color:#facc15;">👑 node1 · fence max 0</span>
                     </div>
-                    <svg class="sync-ring-svg" viewBox="0 0 280 210" data-bind="sync-ring-svg" role="img" aria-label="Árvore lógica Naimi-Tréhel em anel"></svg>
+                    <div class="sync-click-hint" data-bind="sync-click-hint">Clique em N1–N5 para disparar +1 escrita por esse nó</div>
+                    <svg class="sync-ring-svg" viewBox="0 0 280 210" data-bind="sync-ring-svg" role="group" aria-label="Árvore lógica Naimi-Tréhel em anel — clique em um nó para disparar escrita"></svg>
                     <div class="sync-zone-foot" data-bind="sync-queue-hint">📬 Fila next: vazia</div>
                 </div>
 
@@ -917,7 +920,7 @@ function patchAll() {
         btn.className = `${w.running ? 'btn-danger' : 'btn-success'} dock-btn`;
     });
     document.querySelectorAll('[data-bind="btn-single-write"], [data-bind="btn-arm-write"], [data-bind="btn-sync-off-quick"], [data-bind="btn-quick-m2b"], [data-bind="btn-quick-m3a"], [data-bind="btn-quick-m3b"]').forEach((btn) => {
-        btn.disabled = w.running || isReplayMode;
+        btn.disabled = w.running || singleWriteInFlight || isReplayMode;
     });
     const scSel = document.getElementById('dock-scenario-select');
     const reqInp = document.getElementById('dock-req-count');
@@ -1085,6 +1088,27 @@ function patchBridgeAndCpWall(meta) {
     });
 }
 
+function bindSyncRingInteractions(svg) {
+    if (!svg || svg.dataset.syncClickBound === '1') return;
+    svg.dataset.syncClickBound = '1';
+
+    svg.addEventListener('click', (e) => {
+        const nodeBtn = e.target?.closest?.('.sync-node-btn');
+        if (!nodeBtn || nodeBtn.classList?.contains('is-disabled')) return;
+        const nid = nodeBtn.getAttribute?.('data-node-id') || nodeBtn.dataset?.nodeId;
+        if (nid) triggerSingleWrite(nid);
+    });
+
+    svg.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const nodeBtn = e.target?.closest?.('.sync-node-btn');
+        if (!nodeBtn || nodeBtn.classList?.contains('is-disabled')) return;
+        e.preventDefault();
+        const nid = nodeBtn.getAttribute?.('data-node-id') || nodeBtn.dataset?.nodeId;
+        if (nid) triggerSingleWrite(nid);
+    });
+}
+
 function patchSyncRingSvg() {
     const svgs = document.querySelectorAll('[data-bind="sync-ring-svg"]');
     if (svgs.length === 0) return;
@@ -1113,10 +1137,12 @@ function patchSyncRingSvg() {
     }).join('');
 
     const isViolation = TP3State.nodesInCS.size > 1;
+    const canClick = !TP3State.workload.running && !singleWriteInFlight && !isReplayMode;
     const nodesSvg = nodes.map((nid) => {
         const p = pos[nid];
         const hasTok = nid === TP3State.tokenHolder;
         const inCs = TP3State.nodesInCS.has(nid);
+        const isPending = singleWriteTargetNode === nid;
         let fill = '#1e3a8a';
         let stroke = '#38bdf8';
         let sw = 2;
@@ -1124,11 +1150,23 @@ function patchSyncRingSvg() {
         else if (inCs) { fill = '#c2410c'; stroke = '#fb923c'; sw = 3.5; }
         else if (hasTok) { fill = '#15803d'; stroke = '#facc15'; sw = 3; }
         const badge = hasTok ? '👑' : (inCs ? (isViolation ? '⚠️' : '⚡') : '');
+        const shortLabel = nid.replace('node', 'N');
+        const tooltip = isReplayMode
+            ? `${nid} (modo replay — somente leitura)`
+            : (isPending
+                ? `Disparando escrita via ${nid}...`
+                : (canClick
+                    ? `Clique para disparar +1 escrita via ${nid}`
+                    : `${nid} — aguarde a execução atual finalizar`));
+        const cls = `sync-node-btn${canClick ? '' : ' is-disabled'}${isPending ? ' is-pending' : ''}`;
         return `
-            <g>
+            <g class="${cls}" data-node-id="${escapeHtml(nid)}" role="button" tabindex="${canClick ? '0' : '-1'}" aria-disabled="${canClick ? 'false' : 'true'}" aria-label="Disparar +1 escrita via ${escapeHtml(nid)}">
+                <title>${escapeHtml(tooltip)}</title>
+                <circle class="sync-node-hover-ring" cx="${p.x}" cy="${p.y}" r="23" fill="none" stroke="${stroke}" stroke-width="2" />
+                ${isPending ? `<circle class="sync-node-pending-ring" cx="${p.x}" cy="${p.y}" r="25" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3" />` : ''}
                 ${inCs ? `<circle cx="${p.x}" cy="${p.y}" r="25" fill="none" stroke="${stroke}" stroke-opacity="0.45" stroke-width="2" />` : ''}
-                <circle cx="${p.x}" cy="${p.y}" r="19" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />
-                <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="700">${escapeHtml(nid.replace('node', 'N'))}${badge}</text>
+                <circle class="sync-node-core" cx="${p.x}" cy="${p.y}" r="19" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />
+                <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="700">${escapeHtml(shortLabel)}${badge}</text>
             </g>
         `;
     }).join('');
@@ -1142,7 +1180,24 @@ function patchSyncRingSvg() {
         ${edgesSvg}
         ${nodesSvg}
     `;
-    svgs.forEach((svg) => { svg.innerHTML = svgInner; });
+    svgs.forEach((svg) => {
+        bindSyncRingInteractions(svg);
+        if (svg.dataset.lastSvg !== svgInner) {
+            svg.innerHTML = svgInner;
+            svg.dataset.lastSvg = svgInner;
+        }
+    });
+
+    const hintText = isReplayMode
+        ? 'Modo replay — visualização somente leitura'
+        : (singleWriteInFlight && singleWriteTargetNode
+            ? `⏳ Disparando escrita via ${singleWriteTargetNode}...`
+            : (TP3State.workload.running
+                ? '⏳ Aguarde a execução atual terminar para clicar em um nó'
+                : 'Clique em N1–N5 para disparar +1 escrita por esse nó'));
+    document.querySelectorAll('[data-bind="sync-click-hint"]').forEach((el) => {
+        el.textContent = hintText;
+    });
 
     document.querySelectorAll('[data-bind="stage-token-badge"]').forEach((el) => {
         el.textContent = `👑 ${TP3State.tokenHolder} · fence max ${TP3State.store.max_fencing_token ?? 0}`;
@@ -2312,10 +2367,16 @@ async function runSyncOffQuick() {
     }
 }
 
-async function triggerSingleWrite() {
-    if (TP3State.workload.running || isReplayMode) return false;
-    const nodeId = `node${(singleWriteCursor % 5) + 1}`;
-    singleWriteCursor += 1;
+async function triggerSingleWrite(targetNodeId = null) {
+    if (TP3State.workload.running || singleWriteInFlight || isReplayMode) return false;
+    const explicitNode = (typeof targetNodeId === 'string' && /^node\d+$/.test(targetNodeId)) ? targetNodeId : null;
+    const nodeId = explicitNode || `node${(singleWriteCursor % 5) + 1}`;
+    if (!explicitNode) singleWriteCursor += 1;
+
+    singleWriteInFlight = true;
+    singleWriteTargetNode = nodeId;
+    patchAll();
+
     try {
         const resp = await fetch('/api/workload/start', {
             method: 'POST',
@@ -2337,6 +2398,10 @@ async function triggerSingleWrite() {
     } catch (e) {
         setTp3Feedback(`Erro de rede ao disparar escrita: ${e.message || e}`, true);
         return false;
+    } finally {
+        singleWriteInFlight = false;
+        singleWriteTargetNode = null;
+        patchAll();
     }
 }
 
