@@ -15,10 +15,10 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
   - `results/generate_architecture_diagram.py` — Gera o diagrama de arquitetura em alta resolução (`results/charts/00_arquitetura_tp3.png`).
   - `results/generate_charts_tp3.py` — Gera os 5 gráficos experimentais (`results/charts/01..05*.png`) a partir dos CSVs.
   - `dashboard/` — Interface Web FastAPI/WebSocket em tempo real (`dashboard/server.py`, `dashboard/static/index.html`).
-  - `local/cluster.sh` — Gerenciamento do cluster local Docker Compose + Dashboard com 3 ou 5 réplicas Raft (`start`, `scale`, `status`, `verify`, `logs`, `stop`, `destroy`).
-  - `azure/cluster.sh` — Gerenciamento da stack Multi-AZ na Azure (`start`, `deploy`, `verify`, `status`, `stop`, `destroy`).
+  - `scripts/local/cluster.sh` — Gerenciamento do cluster local Docker Compose + Dashboard com 3 ou 5 réplicas Raft (`start`, `scale`, `status`, `verify`, `logs`, `stop`, `destroy`).
+  - `scripts/azure/cluster.sh` — Gerenciamento da stack Multi-AZ na Azure via Azure CLI (`start`, `deploy`, `verify`, `status`, `stop`, `destroy`).
 - **Testes e Documentação:**
-  - `tests/test_raft.py`, `tests/test_sync_client_observer.py` e `tests/test_dashboard_metrics.py` — Suíte `unittest` sem dependência de Docker.
+  - `src/tests/test_raft.py`, `src/tests/test_sync_client_observer.py` e `src/tests/test_dashboard_metrics.py` — Suíte `unittest` sem dependência de Docker.
   - [docs/GLOSSARY.md](docs/GLOSSARY.md) — Definições canônicas dos termos de domínio do TP3.
   - [docs/adr/](docs/adr/) — Registros de decisão arquitetural (ADRs).
   - [docs/SLIDES.pdf](docs/SLIDES.pdf) — Apresentação do seminário (16 slides).
@@ -27,28 +27,28 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
 
 ```bash
 # Testes unitários e de integração locais (sem Docker)
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s src/tests -v
 
 # Gerenciamento do cluster local Docker Compose + Dashboard (3 ou 5 réplicas Raft)
-./local/cluster.sh start 3    # ou ./local/cluster.sh start 5
-./local/cluster.sh scale 5    # alterna entre 3 e 5 réplicas com reinicialização limpa
-./local/cluster.sh verify
-./local/cluster.sh stop
+./scripts/local/cluster.sh start 3    # ou ./scripts/local/cluster.sh start 5
+./scripts/local/cluster.sh scale 5    # alterna entre 3 e 5 réplicas com reinicialização limpa
+./scripts/local/cluster.sh verify
+./scripts/local/cluster.sh stop
 
 # Regerar diagrama e gráficos a partir dos CSVs
 python3 results/generate_architecture_diagram.py
 python3 results/generate_charts_tp3.py
 
-# Gerenciamento do cluster Docker Swarm Multi-AZ na Azure
-./azure/cluster.sh start
-./azure/cluster.sh deploy
-./azure/cluster.sh verify
-./azure/cluster.sh stop
+# Gerenciamento do cluster Docker Swarm Multi-AZ na Azure (requer Azure CLI autenticada)
+./scripts/azure/cluster.sh start
+./scripts/azure/cluster.sh deploy
+./scripts/azure/cluster.sh verify
+./scripts/azure/cluster.sh stop
 ```
 
 ## Invariantes Obrigatórias
 
 1. **Idioma:** Toda documentação, comentários de código, mensagens de log/CLI novas e diagramas/slides devem ser escritos em **Português do Brasil (pt-BR)**.
 2. **Sigilo de Credenciais:** Nunca versionar IPs públicos reais, IDs de assinatura da Azure ou chaves SSH privadas no repositório.
-3. **Custos em Nuvem:** Sempre executar `./azure/cluster.sh stop` imediatamente após concluir experimentos ou ensaios na Azure para desalocar `vm1`, `vm2` e `vm3`.
+3. **Custos em Nuvem:** Sempre executar `./scripts/azure/cluster.sh stop` imediatamente após concluir experimentos ou ensaios na Azure para desalocar `vm1`, `vm2` e `vm3`.
 4. **Separação TP2 vs. TP3:** Este repositório contém exclusivamente o TP3 (`main`); não alterar o repositório irmão do TP2.

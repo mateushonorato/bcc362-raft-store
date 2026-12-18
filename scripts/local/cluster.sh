@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# local/cluster.sh — Gerencia o cluster local (Docker Compose) do TP3 com 3 ou 5 réplicas Raft + Dashboard
-# Espelha a ergonomia de azure/cluster.sh para desenvolvimento e demonstrações locais.
+# scripts/local/cluster.sh — Gerencia o cluster local (Docker Compose) do TP3 com 3 ou 5 réplicas Raft + Dashboard
+# Espelha a ergonomia de scripts/azure/cluster.sh para desenvolvimento e demonstrações locais.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_DIR"
 
 DASHBOARD_PORT="${DASHBOARD_PORT:-8080}"
@@ -74,7 +74,7 @@ wait_for_raft_leader() {
     fi
     sleep 0.5
   done
-  echo "AVISO: Tempo limite aguardando ${count}/${count} réplicas com líder; verifique './local/cluster.sh status'." >&2
+  echo "AVISO: Tempo limite aguardando ${count}/${count} réplicas com líder; verifique './scripts/local/cluster.sh status'." >&2
   return 0
 }
 

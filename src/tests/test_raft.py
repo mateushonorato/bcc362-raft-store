@@ -1,5 +1,5 @@
 """
-tests/test_raft.py — Testes Unitários e de Integração do Cluster Store Raft e Verificador
+src/tests/test_raft.py — Testes Unitários e de Integração do Cluster Store Raft e Verificador
 BCC362 — Sistemas Distribuídos | UFOP
 """
 
@@ -16,7 +16,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+SRC_DIR = str(Path(__file__).resolve().parent.parent)
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 

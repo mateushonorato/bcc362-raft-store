@@ -116,11 +116,13 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 ### Estrutura do Repositório
 ```text
 .
-├── src/                        # Núcleo Python (stdlib): store.py (Raft), node.py (Naimi–Tréhel), client.py, observer.py, verifier.py e collect_metrics_tp3.py
+├── src/                        # Núcleo Python (stdlib): store.py (Raft), node.py (Naimi–Tréhel), client.py, observer.py, verifier.py, collect_metrics_tp3.py
+│   └── tests/                  # Suíte unittest sem Docker (test_raft.py, test_sync_client_observer.py e test_dashboard_metrics.py)
 ├── dashboard/                  # Dashboard Web FastAPI/WebSocket em tempo real (Palco Vivo, Raio-X WAL, Demo 4 Cenas e Replay)
-├── tests/                      # Suíte unittest sem Docker (test_raft.py, test_sync_client_observer.py e test_dashboard_metrics.py)
+├── scripts/
+│   ├── local/                  # Automação do cluster local Docker Compose + Dashboard para 3 ou 5 réplicas (cluster.sh)
+│   └── azure/                  # Automação do cluster Docker Swarm Multi-AZ na Azure (cluster.sh)
 ├── results/                    # Bases CSV/JSON (33 rodadas Azure + local), logs_azure/, logs/, gráficos PNG e scripts geradores
-├── azure/                      # Automação do cluster Docker Swarm Multi-AZ na Azure (cluster.sh)
 ├── docs/                       # Glossário (GLOSSARY.md), apresentação (SLIDES.pdf) e ADRs (adr/0001..0003)
 ├── docker-compose*.yml         # Orquestração local (base 3 stores, overlay five-stores e dashboard) + Dockerfile
 ├── docker-stack*.yml           # Stacks Docker Swarm Multi-AZ (serviços distribuídos nas 3 AZs + dashboard)
@@ -133,30 +135,33 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 
 ### 6.1. Testes Unitários e de Integração (Sem Docker)
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s src/tests -v
 ```
 
-### 6.2. Build e Execução Local (Docker Compose)
-```bash
-# Build das imagens
-docker compose build
-docker compose -f docker-compose.dashboard.yml build
+### 6.2. Build e Execução Local (Docker Compose + Script Automatizado)
+O script [scripts/local/cluster.sh](scripts/local/cluster.sh) automatiza a subida, a alternância entre **3** e **5 réplicas Raft**, a verificação e a limpeza do ambiente local junto com o Dashboard Web (que detecta automaticamente a quantidade ativa de réplicas):
 
-# Subir infraestrutura (3 Stores Raft + 5 Nós Sync + Observer) + Dashboard Web
-docker compose up -d observer store1 store2 store3 node1 node2 node3 node4 node5
-docker compose -f docker-compose.dashboard.yml up -d
+```bash
+# Subir infraestrutura local + Dashboard Web (adicione --build na primeira execução ou após alterações de código)
+./scripts/local/cluster.sh start 3 --build   # 3 Stores Raft + 5 Nós Sync + Observer + Dashboard (:8080)
+./scripts/local/cluster.sh start 5           # 5 Stores Raft (tolera 2 falhas simultâneas) + Dashboard (:8080)
 # Acesse o Dashboard Web em: http://localhost:8080
 
-# (Opcional) Subir execução completa automática com os 5 clientes:
-docker compose up --build
+# Alternar/escalar entre 3 e 5 réplicas Raft (com reinicialização limpa de quorum/WAL e remoção de órfãos):
+./scripts/local/cluster.sh scale 5
+./scripts/local/cluster.sh scale 3
 
-# (Opcional) Escalar o Cluster Store para 5 réplicas Raft (tolera 2 falhas simultâneas):
-docker compose -f docker-compose.yml -f docker-compose.five-stores.yml up -d observer store1 store2 store3 store4 store5 node1 node2 node3 node4 node5
+# Consultar saúde das réplicas, executar o verificador oficial e acompanhar logs:
+./scripts/local/cluster.sh status
+./scripts/local/cluster.sh verify
+./scripts/local/cluster.sh logs dashboard    # ou store1, node1, etc.
 
-# Encerrar e limpar containers + volumes WAL:
-docker compose -f docker-compose.dashboard.yml down
-docker compose down -v --remove-orphans
+# Encerrar containers (use --clean ou destroy para remover também os volumes WAL):
+./scripts/local/cluster.sh stop
+./scripts/local/cluster.sh destroy
 ```
+
+> **Execução manual via Docker Compose (alternativa):** caso prefira subir os 5 clientes automáticos sem o script, execute `docker compose up --build` (3 stores) ou `docker compose -f docker-compose.yml -f docker-compose.five-stores.yml up --build` (5 stores).
 
 ### 6.3. Inspeção Manual, Injeção de Falhas e Verificador CLI
 ```bash
@@ -183,17 +188,18 @@ Em vez de um único plano de controle isolado, a implantação em nuvem do TP3 u
 - **Segurança de Rede e Custos:** O Network Security Group (`nsg-tp3`) expõe externamente apenas `22/tcp` (SSH) e `8080/tcp` (Dashboard, restrito ao IP interno `10.30.1.11` da `vm1`); toda a comunicação inter-nós Raft (`7000`), Sync (`8000`) e Observer (`9000`) trafega pela rede privada `10.30.1.0/24` / overlay VXLAN `syncnet` (as portas mapeadas em `docker-stack.yml` servem apenas à coleta/verificação local via SSH em `127.0.0.1` e permanecem bloqueadas na borda pelo NSG). Custo de computação em execução é de ~US$ 0,079/h (~US$ 0,094/h com 3 IPs Públicos Standard).
 - **Resultados Observados Multi-AZ:** RTT médio inter-AZ medido entre zonas `0,87–1,21 ms` (`vm1↔vm2 = 1,213 ms`, `vm1↔vm3 = 0,871 ms`, `vm2↔vm3 = 0,944 ms`); após os 50 pedidos iniciais dos clientes distribuídos nas 3 zonas, `verifier.py` confirmou `passed=true`, `applied_once=50`, `applied_multiple=0`, `lost_confirmed_count=0`, `overlap_events=0`, `replicas_converged=true`, além de failover real do líder entre zonas (`store1` Zona 1 → `store3` Zona 3) e recuperação automática via `docker service update --force`.
 
-```bash
-# 1. Provisionar infraestrutura (ou usar VMs existentes na assinatura Azure for Students)
-# 2. Enviar código, construir imagens em paralelo nas 3 AZs e subir a stack:
-./azure/cluster.sh deploy
-./azure/cluster.sh verify          # executa verifier.py no cluster distribuído
-./azure/cluster.sh status          # mostra IPs, estados e http://<VM1_PUBLIC_IP>:8080
+- **Pré-requisito obrigatório para o deploy na Azure:** os comandos de automação em [scripts/azure/cluster.sh](scripts/azure/cluster.sh) exigem a ferramenta **Azure CLI (`az`) instalada e autenticada** localmente na assinatura desejada (além da chave SSH configurada para acesso às VMs).
 
-# 3. Controle de créditos entre testes e seminário (desalocar zera custo de vCPU):
-./azure/cluster.sh stop            # az vm deallocate em vm1, vm2, vm3
-./azure/cluster.sh start           # religa as 3 VMs em paralelo
-./azure/cluster.sh destroy         # remove todo o Resource Group ao fim do curso
+```bash
+# 1. Com o Azure CLI (az) autenticado e as VMs provisionadas, enviar código, construir imagens nas 3 AZs e subir a stack:
+./scripts/azure/cluster.sh deploy
+./scripts/azure/cluster.sh verify          # executa verifier.py no cluster distribuído
+./scripts/azure/cluster.sh status          # mostra IPs, estados e http://<VM1_PUBLIC_IP>:8080
+
+# 2. Controle de créditos entre testes e seminário (desalocar zera custo de vCPU):
+./scripts/azure/cluster.sh stop            # az vm deallocate em vm1, vm2, vm3
+./scripts/azure/cluster.sh start           # religa as 3 VMs em paralelo
+./scripts/azure/cluster.sh destroy         # remove todo o Resource Group ao fim do curso
 ```
 
 ### 6.5. Reproduzir Todos os Experimentos e Gráficos do TP3

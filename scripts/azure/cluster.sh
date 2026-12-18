@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# cluster.sh — Gerencia o cluster Docker Swarm Multi-AZ do TP3 na Microsoft Azure
+# scripts/azure/cluster.sh — Gerencia o cluster Docker Swarm Multi-AZ do TP3 na Microsoft Azure
 # Utiliza a sessão ativa do Azure CLI (recomendado: assinatura "Azure for Students").
 # Nunca grava credenciais, IDs de assinatura ou IPs públicos em código.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 RG="${TP3_AZURE_RG:-rg-sd2-tp3}"
 LOCATION="${TP3_AZURE_LOCATION:-chilecentral}"

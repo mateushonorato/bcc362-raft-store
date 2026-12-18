@@ -45,7 +45,7 @@ def _install_fastapi_stubs():
 
 def _load_dashboard_server():
     _install_fastapi_stubs()
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = Path(__file__).resolve().parent.parent.parent
     srv_path = repo_root / "dashboard" / "server.py"
     spec = importlib.util.spec_from_file_location("dashboard.server", srv_path)
     mod = importlib.util.module_from_spec(spec)

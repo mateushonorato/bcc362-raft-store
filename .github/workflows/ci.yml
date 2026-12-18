@@ -20,10 +20,10 @@ jobs:
           python-version: "3.12"
 
       - name: Executar suíte de testes unitários e de integração
-        run: python3 -m unittest discover -s tests -v
+        run: python3 -m unittest discover -s src/tests -v
 
-      - name: Validar sintaxe do script Azure Swarm
-        run: bash -n azure/cluster.sh
+      - name: Validar sintaxe dos scripts de automação (local e Azure)
+        run: bash -n scripts/local/cluster.sh scripts/azure/cluster.sh
 
       - name: Validar configurações do Docker Compose e overlays
         run: |

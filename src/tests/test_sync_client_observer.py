@@ -1,5 +1,5 @@
 """
-tests/test_sync_client_observer.py — Testes nas bordas públicas de node.py, client.py e observer.py
+src/tests/test_sync_client_observer.py — Testes nas bordas públicas de node.py, client.py e observer.py
 BCC362 — Sistemas Distribuídos | UFOP
 """
 
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+SRC_DIR = str(Path(__file__).resolve().parent.parent)
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
