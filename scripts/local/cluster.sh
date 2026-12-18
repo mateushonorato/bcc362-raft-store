@@ -263,7 +263,7 @@ cmd_verify() {
     stores_csv="${stores_csv:+${stores_csv},}${url}"
   done
   echo "Executando verificador oficial contra ${count} réplicas (${stores_csv})..."
-  python3 src/verifier.py --observer http://127.0.0.1:9000 --stores "$stores_csv"
+  python3 src/cluster/verifier.py --observer http://127.0.0.1:9000 --stores "$stores_csv"
 }
 
 cmd_logs() {
@@ -300,7 +300,7 @@ Comandos:
   stop [--clean]    Para o cluster local e o Dashboard (com --clean remove também os volumes WAL)
   destroy           Remove containers, volumes WAL e órfãos do cluster local e do Dashboard
   status            Exibe containers, saúde das réplicas Raft (líder/termo/R) e URL do Dashboard
-  verify [3|5]      Executa src/verifier.py contra o cluster local em execução
+  verify [3|5]      Executa src/cluster/verifier.py contra o cluster local em execução
   logs [serviço]    Acompanha logs do cluster local (ou de um serviço: store1, node1, dashboard...)
 
 Exemplos:

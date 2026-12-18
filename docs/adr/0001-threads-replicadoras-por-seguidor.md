@@ -2,7 +2,7 @@
 
 - **Status:** Aceito
 - **Data:** 2026-12-13
-- **Escopo:** [src/store.py](../../src/store.py) (`RaftStoreNode._peer_replicator_loop`)
+- **Escopo:** [src/cluster/store.py](../../src/cluster/store.py) (`RaftStoreNode._peer_replicator_loop`)
 
 ## Contexto
 

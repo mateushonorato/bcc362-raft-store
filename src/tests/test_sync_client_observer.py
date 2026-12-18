@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-SRC_DIR = str(Path(__file__).resolve().parent.parent)
+SRC_DIR = str(Path(__file__).resolve().parent.parent / "cluster")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 

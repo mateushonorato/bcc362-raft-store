@@ -130,7 +130,7 @@ cmd_deploy() {
 
   echo "Construindo tp3-dashboard:latest na vm1 (${ips[0]})..."
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ips[0]}" \
-    "cd ~/sd2 && docker build -f dashboard/Dockerfile -t tp3-dashboard:latest ."
+    "cd ~/sd2 && docker build -f src/dashboard/Dockerfile -t tp3-dashboard:latest ."
 
   echo "Publicando stack Docker Swarm '$STACK_NAME' + Dashboard na vm1..."
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ips[0]}" \
@@ -148,7 +148,7 @@ cmd_verify() {
   local ip1
   ip1="$(get_vm_ip vm1)"
   ssh "${ssh_opts[@]}" "${ADMIN_USER}@${ip1}" \
-    "cd ~/sd2 && python3 src/verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003"
+    "cd ~/sd2 && python3 src/cluster/verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003"
 }
 
 cmd_destroy() {
@@ -172,7 +172,7 @@ Comandos:
   stop              Desaloca vm1, vm2 e vm3 (zera cobrança de vCPU)
   ssh [vm1|vm2|vm3] Abre sessão SSH (comando opcional após o nome da VM)
   deploy            Sincroniza código, compila imagens nas 3 AZs e atualiza a stack Swarm
-  verify            Executa src/verifier.py contra o cluster Swarm em execução
+  verify            Executa src/cluster/verifier.py contra o cluster Swarm em execução
   destroy           Remove todo o Resource Group ($RG) na Azure
 EOF
 }

@@ -36,7 +36,7 @@ Cada nó do Sync recebe `STORE_PEERS` (lista de endpoints do Store) e um `STORE_
 
 ## 2. Protocolo Raft Implementado (`store.py`) e Garantias de R
 
-O módulo [src/store.py](src/store.py) implementa o consenso Raft (Ongaro & Ousterhout, 2014) sobre HTTP/JSON sem dependências externas:
+O módulo [src/cluster/store.py](src/cluster/store.py) implementa o consenso Raft (Ongaro & Ousterhout, 2014) sobre HTTP/JSON sem dependências externas:
 
 - **Persistência Durável (WAL antes dos RPCs):** Cada réplica mantém em `{DATA_DIR}/{STORE_ID}/`:
   - `meta.json`: `current_term` e `voted_for`, gravados atomicamente via arquivo temporário + `flush()` + `os.fsync()` + `os.replace()`.
@@ -110,15 +110,16 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 
 ### Dependências e Versões Verificadas
 - **Runtime dos Contêineres (`Dockerfile`):** `python:3.12-alpine` (utilizando exclusivamente bibliotecas padrão: `http.server`, `http.client`, `urllib`, `threading`, `queue`, `socket`, `signal`, `json`, `os`, `time`, `concurrent.futures`).
-- **Dashboard Web (`dashboard/Dockerfile`):** `python:3.12-alpine` com `fastapi`, `uvicorn` e `websockets` (instalados via `pip install --no-cache-dir` sem pinagem explícita de versão no Dockerfile), além de `docker-cli` e `docker-cli-compose`.
+- **Dashboard Web (`src/dashboard/Dockerfile`):** `python:3.12-alpine` com `fastapi`, `uvicorn` e `websockets` (instalados via `pip install --no-cache-dir` sem pinagem explícita de versão no Dockerfile), além de `docker-cli` e `docker-cli-compose`.
 - **Host / Orquestração e Gráficos:** `Python 3.14.10`, `Docker 29.10.2`, `Docker Compose 5.8.1`, `matplotlib 3.11.2`, `numpy 2.5.5`.
 
 ### Estrutura do Repositório
 ```text
 .
-├── src/                        # Núcleo Python (stdlib): store.py (Raft), node.py (Naimi–Tréhel), client.py, observer.py, verifier.py, collect_metrics_tp3.py
+├── src/
+│   ├── cluster/                # Núcleo Python (stdlib): store.py (Raft), node.py (Naimi–Tréhel), client.py, observer.py, verifier.py e collect_metrics_tp3.py
+│   ├── dashboard/              # Dashboard Web FastAPI/WebSocket em tempo real (Palco Vivo, Raio-X WAL, Demo 4 Cenas e Replay)
 │   └── tests/                  # Suíte unittest sem Docker (test_raft.py, test_sync_client_observer.py e test_dashboard_metrics.py)
-├── dashboard/                  # Dashboard Web FastAPI/WebSocket em tempo real (Palco Vivo, Raio-X WAL, Demo 4 Cenas e Replay)
 ├── scripts/
 │   ├── local/                  # Automação do cluster local Docker Compose + Dashboard para 3 ou 5 réplicas (cluster.sh)
 │   └── azure/                  # Automação do cluster Docker Swarm Multi-AZ na Azure (cluster.sh)
@@ -173,7 +174,7 @@ curl -s --max-time 3 "http://127.0.0.1:7001/store/read?mode=linearizable"
 curl -s --max-time 3 "http://127.0.0.1:7002/store/read?mode=local"
 
 # Executar Verificador Oficial manualmente
-python3 src/verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003
+python3 src/cluster/verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003
 ```
 
 ### 6.4. Execução Distribuída na Microsoft Azure (Docker Swarm Multi-AZ — 3 Zonas)
@@ -205,12 +206,12 @@ Em vez de um único plano de controle isolado, a implantação em nuvem do TP3 u
 ### 6.5. Reproduzir Todos os Experimentos e Gráficos do TP3
 ```bash
 # Bateria completa distribuída na nuvem (via SSH na vm1 do Docker Swarm Multi-AZ — 33 execuções):
-python3 src/collect_metrics_tp3.py --mode swarm --stack tp3 --repetitions 3 --requests 10 \
+python3 src/cluster/collect_metrics_tp3.py --mode swarm --stack tp3 --repetitions 3 --requests 10 \
   --json-out results/metrics_tp3_azure.json --csv-out results/metrics_tp3_azure.csv \
   --logs-dir results/logs_azure
 
 # Bateria local equivalente em Docker Compose:
-python3 src/collect_metrics_tp3.py --mode local --repetitions 3 --requests 10
+python3 src/cluster/collect_metrics_tp3.py --mode local --repetitions 3 --requests 10
 
 # Regenerar o diagrama de arquitetura e os 5 gráficos comparativos em 300 DPI:
 python3 results/generate_architecture_diagram.py
@@ -303,7 +304,7 @@ Todos os **11 cenários** foram executados com **3 repetições independentes** 
   <img src="results/charts/01_latencia_p50_p95_cenarios.png" alt="Latência p50 vs p95 por Cenário" width="850">
 </p>
 
-6. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`) e Cauda de Latência (`p95`):** Enquanto a mediana `p50` permaneceu estável em **`36,0–47,5 ms`** em todos os cenários concorrentes, a cauda `p95` reflete diretamente o failover real (`146–191 ms` em M1, `1,10–4,95 s` em M2/M3, `7,69 s` sem quórum e **`10,64 s`** na partição por omissão). Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **634,71 ms** médios e o *cooldown* de `4,0 s` após o timeout de `2,0 s` (`504 UNKNOWN`) em `src/node.py` redirecionou os retries do cliente ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`5 + 6 + 5`), convergindo perfeitamente para `R = 50`.
+6. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`) e Cauda de Latência (`p95`):** Enquanto a mediana `p50` permaneceu estável em **`36,0–47,5 ms`** em todos os cenários concorrentes, a cauda `p95` reflete diretamente o failover real (`146–191 ms` em M1, `1,10–4,95 s` em M2/M3, `7,69 s` sem quórum e **`10,64 s`** na partição por omissão). Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **634,71 ms** médios e o *cooldown* de `4,0 s` após o timeout de `2,0 s` (`504 UNKNOWN`) em `src/cluster/node.py` redirecionou os retries do cliente ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`5 + 6 + 5`), convergindo perfeitamente para `R = 50`.
 
 <p align="center">
   <img src="results/charts/05_local_vs_azure_multiaz.png" alt="Local Single-Host vs Azure Multi-AZ" width="850">

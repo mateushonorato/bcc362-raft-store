@@ -1,5 +1,5 @@
 """
-dashboard/server.py — Dashboard Web do Cluster Sync (Naimi–Tréhel) + Cluster Store (Raft TP3)
+src/dashboard/server.py — Dashboard Web do Cluster Sync (Naimi–Tréhel) + Cluster Store (Raft TP3)
 BCC362 — Sistemas Distribuídos | UFOP | Professor Joubert Lima
 
 Recebe eventos HTTP dos nós do Sync, do Observador e das réplicas do Cluster Store Raft
@@ -27,9 +27,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-ROOT_DIR = str(Path(__file__).resolve().parent.parent)
-SRC_DIR = str(Path(ROOT_DIR) / "src")
-for p in (SRC_DIR, ROOT_DIR):
+DASHBOARD_DIR = Path(__file__).resolve().parent
+SRC_DIR = DASHBOARD_DIR.parent
+CLUSTER_DIR = SRC_DIR / "cluster"
+ROOT_DIR = SRC_DIR.parent
+for p in (str(CLUSTER_DIR), str(SRC_DIR), str(ROOT_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -39,7 +41,7 @@ from fastapi.staticfiles import StaticFiles
 
 import verifier as tp3_verifier
 
-SESSIONS_DIR = "dashboard/sessions"
+SESSIONS_DIR = str(DASHBOARD_DIR / "sessions")
 os.makedirs(SESSIONS_DIR, exist_ok=True)
 
 FIXED_SYNC_NODES = 5
@@ -244,7 +246,7 @@ def get_host_project_dir() -> str:
                 return res_label.stdout.strip()
         except Exception as e:
             print(f"[WARN] Falha ao autodetectar HOST_PROJECT_DIR: {e}", flush=True)
-    return str(Path(__file__).resolve().parent.parent)
+    return str(ROOT_DIR)
 
 
 def get_docker_project_name() -> str:
@@ -1002,7 +1004,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Cluster Sync + Raft Store Dashboard", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory="dashboard/static"), name="static")
+app.mount("/static", StaticFiles(directory=str(DASHBOARD_DIR / "static")), name="static")
 
 
 # ---------------------------------------------------------------------------
@@ -1313,7 +1315,7 @@ async def websocket_endpoint(ws: WebSocket):
 
 @app.get("/")
 async def root():
-    with open("dashboard/static/index.html", encoding="utf-8") as f:
+    with open(DASHBOARD_DIR / "static" / "index.html", encoding="utf-8") as f:
         return HTMLResponse(f.read())
 
 
