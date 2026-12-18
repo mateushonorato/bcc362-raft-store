@@ -2,14 +2,14 @@ services:
   observer:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "observer.py"]
+    command: ["python", "src/observer.py"]
     ports:
       - "9000:9000"
 
   store1:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "store.py"]
+    command: ["python", "src/store.py"]
     restart: "no"
     environment:
       STORE_ID: "store1"
@@ -30,7 +30,7 @@ services:
   store2:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "store.py"]
+    command: ["python", "src/store.py"]
     restart: "no"
     environment:
       STORE_ID: "store2"
@@ -51,7 +51,7 @@ services:
   store3:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "store.py"]
+    command: ["python", "src/store.py"]
     restart: "no"
     environment:
       STORE_ID: "store3"
@@ -72,7 +72,7 @@ services:
   node1:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "node.py"]
+    command: ["python", "src/node.py"]
     environment:
       NODE_ID: "node1"
       INITIAL_FATHER: ""
@@ -91,7 +91,7 @@ services:
   node2:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "node.py"]
+    command: ["python", "src/node.py"]
     environment:
       NODE_ID: "node2"
       INITIAL_FATHER: "node1"
@@ -110,7 +110,7 @@ services:
   node3:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "node.py"]
+    command: ["python", "src/node.py"]
     environment:
       NODE_ID: "node3"
       INITIAL_FATHER: "node1"
@@ -129,7 +129,7 @@ services:
   node4:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "node.py"]
+    command: ["python", "src/node.py"]
     environment:
       NODE_ID: "node4"
       INITIAL_FATHER: "node1"
@@ -148,7 +148,7 @@ services:
   node5:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "node.py"]
+    command: ["python", "src/node.py"]
     environment:
       NODE_ID: "node5"
       INITIAL_FATHER: "node1"
@@ -167,7 +167,7 @@ services:
   client1:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "client.py"]
+    command: ["python", "src/client.py"]
     environment:
       CLIENT_ID: "client1"
       TARGET_URL: "http://node1:8000"
@@ -183,7 +183,7 @@ services:
   client2:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "client.py"]
+    command: ["python", "src/client.py"]
     environment:
       CLIENT_ID: "client2"
       TARGET_URL: "http://node2:8000"
@@ -199,7 +199,7 @@ services:
   client3:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "client.py"]
+    command: ["python", "src/client.py"]
     environment:
       CLIENT_ID: "client3"
       TARGET_URL: "http://node3:8000"
@@ -215,7 +215,7 @@ services:
   client4:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "client.py"]
+    command: ["python", "src/client.py"]
     environment:
       CLIENT_ID: "client4"
       TARGET_URL: "http://node4:8000"
@@ -231,7 +231,7 @@ services:
   client5:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "client.py"]
+    command: ["python", "src/client.py"]
     environment:
       CLIENT_ID: "client5"
       TARGET_URL: "http://node5:8000"

@@ -10,7 +10,7 @@
 
 > **Sumário:** [1. Visão Geral e Arquitetura](#1-visão-geral-e-continuidade-tp2--tp3) · [2. Protocolo Raft](#2-protocolo-raft-implementado-storepy-e-garantias-de-r) · [3. Contrato, Timers e Hooks F2](#3-contrato-de-committed-unknown-timers-e-hooks-f2) · [4. Análise F1 e Fencing](#4-análise-da-família-não-escolhida-f1--cluster-sync-e-validação-de-fencing) · [5. Dependências e Estrutura](#5-dependências-ambiente-verificado-e-estrutura-do-repositório) · [6. Execução e Azure](#6-instalação-execução-e-reprodução) · [7. Resultados (33 Rodadas)](#7-resultados-experimentais-e-análise-33-rodadas-reais-na-azure-multi-az) · [8. Questões do Seminário](#8-respostas-às-questões-para-discussão-no-seminário-seção-8-do-tp3) · [9. Referências](#9-referências)
 >
-> **Documentação Complementar:** [Glossário de Domínio (`GLOSSARY.md`)](GLOSSARY.md) · [Decisões Arquiteturais (`docs/adr/`)](docs/adr/) · [Roteiro da Apresentação (`SLIDES_OUTLINE.md`)](SLIDES_OUTLINE.md) · [Guia de Navegação (`AGENTS.md`)](AGENTS.md) · [Pipeline CI (`.github/workflows/ci.yml`)](.github/workflows/ci.yml)
+> **Documentação Complementar:** [Glossário (`docs/GLOSSARY.md`)](docs/GLOSSARY.md) · [ADRs (`docs/adr/`)](docs/adr/) · [Apresentação (`docs/SLIDES.pdf`)](docs/SLIDES.pdf) · [Guia de Navegação (`AGENTS.md`)](AGENTS.md) · [Pipeline CI (`.github/workflows/ci.yml`)](.github/workflows/ci.yml)
 
 ---
 
@@ -36,7 +36,7 @@ Cada nó do Sync recebe `STORE_PEERS` (lista de endpoints do Store) e um `STORE_
 
 ## 2. Protocolo Raft Implementado (`store.py`) e Garantias de R
 
-O módulo [store.py](store.py) implementa o consenso Raft (Ongaro & Ousterhout, 2014) sobre HTTP/JSON sem dependências externas:
+O módulo [src/store.py](src/store.py) implementa o consenso Raft (Ongaro & Ousterhout, 2014) sobre HTTP/JSON sem dependências externas:
 
 - **Persistência Durável (WAL antes dos RPCs):** Cada réplica mantém em `{DATA_DIR}/{STORE_ID}/`:
   - `meta.json`: `current_term` e `voted_for`, gravados atomicamente via arquivo temporário + `flush()` + `os.fsync()` + `os.replace()`.
@@ -113,43 +113,18 @@ Para mitigar o risco do Momento 3 de F1, o projeto implementa **proteção expl�
 - **Dashboard Web (`dashboard/Dockerfile`):** `python:3.12-alpine` com `fastapi`, `uvicorn` e `websockets` (instalados via `pip install --no-cache-dir` sem pinagem explícita de versão no Dockerfile), além de `docker-cli` e `docker-cli-compose`.
 - **Host / Orquestração e Gráficos:** `Python 3.14.10`, `Docker 29.10.2`, `Docker Compose 5.8.1`, `matplotlib 3.11.2`, `numpy 2.5.5`.
 
-### Arquivos do Projeto
+### Estrutura do Repositório
 ```text
 .
-├── store.py                        # Réplica Raft do Cluster Store (eleição, WAL+fsync, R, dedup, fencing, hooks F2)
-├── node.py                         # Nó do Cluster Sync (Naimi–Tréhel + cliente Store com redirect 307 e fencing)
-├── client.py                       # Gerador de carga com preservação de request_id, retries, p50/p95 e auditoria
-├── observer.py                     # Verificador passivo de exclusão mútua (BEGIN/END) e consolidador /audit/report
-├── verifier.py                     # Verificador oficial das 4 classes, perdas confirmadas e convergência de réplicas
-├── collect_metrics_tp3.py          # Orquestrador de benchmarks Local e Azure Swarm Multi-AZ (11 cenários × 3 reps)
-├── tests/                          # Suíte unittest (test_raft.py, test_sync_client_observer.py e test_dashboard_metrics.py)
-├── dashboard/                      # Dashboard Web em tempo real (Sync Naimi–Tréhel + Store Raft + Controles F2/F1)
-├── results/
-│   ├── generate_architecture_diagram.py # Gera o diagrama de arquitetura 00_arquitetura_tp3.png (300 DPI)
-│   ├── generate_charts_tp3.py      # Script gerador dos 5 gráficos científicos em 300 DPI
-│   ├── metrics_tp3_azure.csv       # Tabela CSV consolidada das 33 rodadas Multi-AZ na Azure
-│   ├── metrics_tp3_azure.json      # Base JSON completa das 33 rodadas Multi-AZ na Azure
-│   ├── metrics_tp3_local.csv       # Tabela CSV de referência single-host (25 rodadas Docker Compose)
-│   ├── metrics_tp3_local.json      # Base JSON de referência single-host (Docker Compose)
-│   ├── logs_azure/                 # Logs selecionados e relatórios do verificador na Azure Multi-AZ
-│   ├── logs/                       # Logs selecionados e relatórios do verificador em execução local
-│   └── charts/                     # Diagrama de arquitetura + 5 gráficos PNG de análise experimental
-├── docs/adr/                       # Registros de Decisão Arquitetural (ADRs 0001 a 0003)
-├── .github/workflows/ci.yml        # Integração contínua: testes, sintaxe bash, Compose, links e sigilo
-├── GLOSSARY.md                     # Definições canônicas de domínio do TP3
-├── AGENTS.md                       # Guia rápido de navegação e invariantes do repositório
-├── Dockerfile                      # Imagem unificada dos serviços de aplicação (store, node, client, observer)
-├── docker-compose.yml              # Orquestração base: 3 Stores Raft + 5 Nós Sync + 5 Clientes + Observer
-├── docker-compose.five-stores.yml  # Overlay opcional para 5 réplicas Raft no Cluster Store (tolera 2 falhas)
-├── docker-compose.unequal.yml      # Overlay de carga desigual (client1 em rajada)
-├── docker-compose.dashboard.yml    # Orquestração do Dashboard Web conectado à rede tp3-net
-├── docker-stack.yml                # Stack Docker Swarm Multi-AZ (Azure chilecentral: vm1/vm2/vm3 em Zonas 1/2/3)
-├── docker-stack.unequal.yml        # Override Swarm de carga desigual
-├── docker-stack.dashboard.yml      # Stack Swarm do Dashboard Web (:8080)
-├── azure/
-│   └── cluster.sh                  # Automação Multi-AZ na Azure (deploy, start, stop, verify, destroy)
-├── SLIDES_OUTLINE.md               # Roteiro completo dos 16 slides + script da demonstração de 8 minutos
-└── README.md                       # Documentação completa do TP3
+├── src/                        # Núcleo Python (stdlib): store.py (Raft), node.py (Naimi–Tréhel), client.py, observer.py, verifier.py e collect_metrics_tp3.py
+├── dashboard/                  # Dashboard Web FastAPI/WebSocket em tempo real (Palco Vivo, Raio-X WAL, Demo 4 Cenas e Replay)
+├── tests/                      # Suíte unittest sem Docker (test_raft.py, test_sync_client_observer.py e test_dashboard_metrics.py)
+├── results/                    # Bases CSV/JSON (33 rodadas Azure + local), logs_azure/, logs/, gráficos PNG e scripts geradores
+├── azure/                      # Automação do cluster Docker Swarm Multi-AZ na Azure (cluster.sh)
+├── docs/                       # Glossário (GLOSSARY.md), apresentação (SLIDES.pdf) e ADRs (adr/0001..0003)
+├── docker-compose*.yml         # Orquestração local (base 3 stores, overlay five-stores e dashboard) + Dockerfile
+├── docker-stack*.yml           # Stacks Docker Swarm Multi-AZ (serviços distribuídos nas 3 AZs + dashboard)
+└── README.md / AGENTS.md       # Documentação principal e guia rápido do repositório
 ```
 
 ---
@@ -193,7 +168,7 @@ curl -s --max-time 3 "http://127.0.0.1:7001/store/read?mode=linearizable"
 curl -s --max-time 3 "http://127.0.0.1:7002/store/read?mode=local"
 
 # Executar Verificador Oficial manualmente
-python3 verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003
+python3 src/verifier.py --observer http://127.0.0.1:9000 --stores http://127.0.0.1:7001,http://127.0.0.1:7002,http://127.0.0.1:7003
 ```
 
 ### 6.4. Execução Distribuída na Microsoft Azure (Docker Swarm Multi-AZ — 3 Zonas)
@@ -224,12 +199,12 @@ Em vez de um único plano de controle isolado, a implantação em nuvem do TP3 u
 ### 6.5. Reproduzir Todos os Experimentos e Gráficos do TP3
 ```bash
 # Bateria completa distribuída na nuvem (via SSH na vm1 do Docker Swarm Multi-AZ — 33 execuções):
-python3 collect_metrics_tp3.py --mode swarm --stack tp3 --repetitions 3 --requests 10 \
+python3 src/collect_metrics_tp3.py --mode swarm --stack tp3 --repetitions 3 --requests 10 \
   --json-out results/metrics_tp3_azure.json --csv-out results/metrics_tp3_azure.csv \
   --logs-dir results/logs_azure
 
 # Bateria local equivalente em Docker Compose:
-python3 collect_metrics_tp3.py --mode local --repetitions 3 --requests 10
+python3 src/collect_metrics_tp3.py --mode local --repetitions 3 --requests 10
 
 # Regenerar o diagrama de arquitetura e os 5 gráficos comparativos em 300 DPI:
 python3 results/generate_architecture_diagram.py
@@ -299,32 +274,36 @@ Todos os **11 cenários** foram executados com **3 repetições independentes** 
 ### 7.3. Gráficos e Interpretação dos Resultados
 
 <p align="center">
-  <img src="results/charts/01_latencia_p50_p95_cenarios.png" alt="Latência p50 vs p95 por Cenário" width="850">
+  <img src="results/charts/04_classificacao_verificador.png" alt="Classificação Oficial do Verificador" width="850">
 </p>
+
+1. **Segurança Absoluta e Integridade (`applied_multiple = 0`, `lost_confirmed = 0`, `overlap = 0`):** Em todas as **33 rodadas na Azure Multi-AZ** (totalizando **1.386 operações legítimas** sobre R), o verificador oficial confirmou **100% aplicados exatamente uma vez**, zero duplicações, zero perdas confirmadas, zero violações de exclusão mútua no Cluster Sync e 100% de convergência, além de **3/3 rejeições** de escrita obsoleta (`409 STALE_FENCING_TOKEN`) em `f1_fencing_validation`.
 
 <p align="center">
   <img src="results/charts/02_indisponibilidade_recuperacao.png" alt="Indisponibilidade, Recuperação e Catch-up" width="850">
 </p>
 
+2. **Distinção Líder vs. Seguidor (Momento 1):** A queda de um seguidor ocioso (`f2_m1_follower_idle`) produziu **0,00 ms** de indisponibilidade, validada empiricamente por sonda imediata de `GET /store/read?mode=linearizable` retornando `HTTP 200` logo após o crash do seguidor; já a queda do líder (`f2_m1_leader_idle`) gerou **759,33 ms** médios de indisponibilidade até a eleição do novo líder em outra Zona de Disponibilidade.
+3. **Leitura Linearizável vs. Local (`f2_read_consistency_validation`) e Perda de Quórum (`f2_quorum_loss`):** Ao isolar um seguidor após 5 commits enquanto a maioria avançava até `R = 8`, a leitura `?mode=local` no seguidor devolveu dado defasado (`counter=5`, `may_be_stale=True`) enquanto `?mode=linearizable` no líder devolveu `counter=8` em **3/3 reps** (catch-up médio de **491,06 ms** após o reparo). Já em `f2_quorum_loss`, com 2/3 réplicas caídas, leituras linearizáveis e novas escritas foram bloqueadas com segurança (`linearizable_blocked_no_quorum = True` em **3/3 reps**) enquanto `?mode=local` seguiu respondendo; restaurada a 2ª réplica, o quórum recuperou em **2.748,53 ms** médios (`7.843,10 ms` de indisponibilidade total) e a 3ª réplica sincronizou em **3.388,48 ms**.
+
 <p align="center">
   <img src="results/charts/03_reenvios_deduplicacao.png" alt="Reenvios, Deduplicação e Conflitos de Log" width="850">
 </p>
 
+4. **Diferença Precisa entre Momento 2a (`dedup = 0`) e Momento 2b (`dedup = 8`):** Em `f2_m2_before_append` (crash antes do WAL), os **4 reenvios** foram aplicados pela primeira vez pelo novo líder (`dedup_hits = 0`; na rep. 3, uma eleição transitória adicional `term 1 → 4` resolveu 1 conflito de log com zero duplicidade). Já em `f2_m2_before_reply` (crash após commit em maioria e antes do ACK), os **10 reenvios** acionaram **8 hits de deduplicação**, devolvendo `COMMITTED` sem incrementar R duas vezes (nas reps. 2 e 3 houve exatamente `1` hit limpo cada após o hook; na rep. 1, além do `1` hit pós-crash no novo líder `store3`, um pico de latência de `9,64 s` em `node4` antes do hook disparou `CLIENT_TIMEOUT = 8,0 s` nos 5 clientes enfileirados, gerando `5` hits adicionais no `store1` — comprovando deduplicação tanto sob timeout na fila quanto após troca de líder).
+5. **Momento 3 Determinístico (`M3a confl = 3/3` e `M3b dedup = 3/3`):** Graças à flag atômica `replication_paused` sob `self.lock` durante o hook `during_replication`, `f2_m3_replication_conflict` reproduziu de forma **100% determinística** a entrada órfã e o truncamento de conflito na reintegração (`log_conflicts_resolved = 1` em 3/3 reps, `dedup = 0`), enquanto `f2_m3_replication_partial` (`replicate_to_n=1`) validou a restrição da Seção 5.4.1 e o commit indireto via `NOOP` (Seções 5.4.2 e 8) com `dedup_hits = 3/3` (e na rep. 2 do baseline sem falha, uma eleição espontânea inicial `term 1 → 3` também convergiu truncando 1 entrada de conflito sem perda ou duplicação).
+
 <p align="center">
-  <img src="results/charts/04_classificacao_verificador.png" alt="Classificação Oficial do Verificador" width="850">
+  <img src="results/charts/01_latencia_p50_p95_cenarios.png" alt="Latência p50 vs p95 por Cenário" width="850">
 </p>
+
+6. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`) e Cauda de Latência (`p95`):** Enquanto a mediana `p50` permaneceu estável em **`36,0–47,5 ms`** em todos os cenários concorrentes, a cauda `p95` reflete diretamente o failover real (`146–191 ms` em M1, `1,10–4,95 s` em M2/M3, `7,69 s` sem quórum e **`10,64 s`** na partição por omissão). Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **634,71 ms** médios e o *cooldown* de `4,0 s` após o timeout de `2,0 s` (`504 UNKNOWN`) em `src/node.py` redirecionou os retries do cliente ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`5 + 6 + 5`), convergindo perfeitamente para `R = 50`.
 
 <p align="center">
   <img src="results/charts/05_local_vs_azure_multiaz.png" alt="Local Single-Host vs Azure Multi-AZ" width="850">
 </p>
 
-1. **Segurança Absoluta e Integridade (`applied_multiple = 0`, `lost_confirmed = 0`, `overlap = 0`):** Em todas as **33 rodadas na Azure Multi-AZ** (totalizando **1.386 operações legítimas** sobre R), o verificador oficial confirmou **100% aplicados exatamente uma vez**, zero duplicações, zero perdas confirmadas, zero violações de exclusão mútua no Cluster Sync e 100% de convergência, além de **3/3 rejeições** de escrita obsoleta (`409 STALE_FENCING_TOKEN`) em `f1_fencing_validation`.
-2. **Distinção Líder vs. Seguidor (Momento 1):** A queda de um seguidor ocioso (`f2_m1_follower_idle`) produziu **0,00 ms** de indisponibilidade, validada empiricamente por sonda imediata de `GET /store/read?mode=linearizable` retornando `HTTP 200` logo após o crash do seguidor; já a queda do líder (`f2_m1_leader_idle`) gerou **759,33 ms** médios de indisponibilidade até a eleição do novo líder em outra Zona de Disponibilidade.
-3. **Diferença Precisa entre Momento 2a (`dedup = 0`) e Momento 2b (`dedup = 8`):** Em `f2_m2_before_append` (crash antes do WAL), os **4 reenvios** foram aplicados pela primeira vez pelo novo líder (`dedup_hits = 0`; na rep. 3, uma eleição transitória adicional `term 1 → 4` resolveu 1 conflito de log com zero duplicidade). Já em `f2_m2_before_reply` (crash após commit em maioria e antes do ACK), os **10 reenvios** acionaram **8 hits de deduplicação**, devolvendo `COMMITTED` sem incrementar R duas vezes (nas reps. 2 e 3 houve exatamente `1` hit limpo cada após o hook; na rep. 1, além do `1` hit pós-crash no novo líder `store3`, um pico de latência de `9,64 s` em `node4` antes do hook disparou `CLIENT_TIMEOUT = 8,0 s` nos 5 clientes enfileirados, gerando `5` hits adicionais no `store1` — comprovando deduplicação tanto sob timeout na fila quanto após troca de líder).
-4. **Momento 3 Determinístico (`M3a confl = 3/3` e `M3b dedup = 3/3`):** Graças à flag atômica `replication_paused` sob `self.lock` durante o hook `during_replication`, `f2_m3_replication_conflict` reproduziu de forma **100% determinística** a entrada órfã e o truncamento de conflito na reintegração (`log_conflicts_resolved = 1` em 3/3 reps, `dedup = 0`), enquanto `f2_m3_replication_partial` (`replicate_to_n=1`) validou a restrição da Seção 5.4.1 e o commit indireto via `NOOP` (Seções 5.4.2 e 8) com `dedup_hits = 3/3` (e na rep. 2 do baseline sem falha, uma eleição espontânea inicial `term 1 → 3` também convergiu truncando 1 entrada de conflito sem perda ou duplicação).
-5. **Falha por Omissão / Partição Simétrica sem Crash (`f2_omission_partition`):** Ao isolar bidirecionalmente o líder via `set_omission` sem derrubar o contêiner, o líder antigo bloqueou leituras linearizáveis (`503 READ_INDEX_QUORUM_FAILED` em **3/3 reps**), a maioria nas outras duas AZs elegeu um novo líder em **634,71 ms** médios e o *cooldown* de `4,0 s` após o timeout de `2,0 s` (`504 UNKNOWN`) em `node.py` redirecionou os retries do cliente ao novo líder; após o reparo da partição, o líder antigo realizou `STEP_DOWN` automático e truncou **16 entradas especulativas órfãs** (`5 + 6 + 5`), convergindo perfeitamente para `R = 50`.
-6. **Leitura Linearizável vs. Local (`f2_read_consistency_validation`) e Perda de Quórum (`f2_quorum_loss`):** Ao isolar um seguidor após 5 commits enquanto a maioria avançava até `R = 8`, a leitura `?mode=local` no seguidor devolveu dado defasado (`counter=5`, `may_be_stale=True`) enquanto `?mode=linearizable` no líder devolveu `counter=8` em **3/3 reps** (catch-up médio de **491,06 ms** após o reparo). Já em `f2_quorum_loss`, com 2/3 réplicas caídas, leituras linearizáveis e novas escritas foram bloqueadas com segurança (`linearizable_blocked_no_quorum = True` em **3/3 reps**) enquanto `?mode=local` seguiu respondendo; restaurada a 2ª réplica, o quórum recuperou em **2.748,53 ms** médios e a 3ª réplica sincronizou em **3.388,48 ms**.
-7. **Comparação Local (Single-Host) vs. Nuvem Azure Multi-AZ:** Como mostra o Gráfico 5 (`05_local_vs_azure_multiaz.png`), nos cenários de 50 requisições a latência mediana média por cenário (`p50`) passou de `~13,5–19,0 ms` no ambiente local (`12,89–23,66 ms` por execução em `metrics_tp3_local.csv`) para `~36,0–47,5 ms` na Azure Multi-AZ (`~22,3–22,7 ms` médios nos micro-cenários de leitura e fencing) devido ao túnel VXLAN inter-AZ (`0,87–1,21 ms` RTT) e ao `fsync` em disco gerenciado `StandardSSD_LRS`. A recuperação de líder permaneceu equivalente (`~494–887 ms` médios na Azure vs. `~523–817 ms` nas quedas simples locais, dominada pelo `ELECTION_TIMEOUT` de `450–900 ms`), e o *catch-up* pós-crash passou de `~1,54–2,40 s` nas quedas de 1 réplica locais (`3,42 s` em `f2_quorum_loss`) para **`~2,80–3,39 s`** no ambiente distribuído Docker Swarm na Azure (`2,80–3,22 s` nas quedas de 1 réplica e `3,39 s` em `f2_quorum_loss`, além de `1,85 s` após cura da partição por omissão sem crash).
+7. **Comparação Local (Single-Host) vs. Nuvem Azure Multi-AZ:** Nos cenários de 50 requisições, a latência mediana média por cenário (`p50`) passou de `~13,5–19,0 ms` no ambiente local (`12,89–23,66 ms` por execução em `metrics_tp3_local.csv`) para `~36,0–47,5 ms` na Azure Multi-AZ (`~22,3–22,7 ms` médios nos micro-cenários de leitura e fencing) devido ao túnel VXLAN inter-AZ (`0,87–1,21 ms` RTT) e ao `fsync` em disco gerenciado `StandardSSD_LRS`. A recuperação de líder permaneceu equivalente (`~494–887 ms` médios na Azure vs. `~523–817 ms` nas quedas simples locais, dominada pelo `ELECTION_TIMEOUT` de `450–900 ms`), e o *catch-up* pós-crash passou de `~1,54–2,40 s` nas quedas de 1 réplica locais (`3,42 s` em `f2_quorum_loss`) para **`~2,80–3,39 s`** no ambiente distribuído Docker Swarm na Azure (`2,80–3,22 s` nas quedas de 1 réplica e `3,39 s` em `f2_quorum_loss`, além de `1,85 s` após cura da partição por omissão sem crash).
 
 ---
 

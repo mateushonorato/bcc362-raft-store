@@ -6,6 +6,7 @@ BCC362 — Sistemas Distribuídos | UFOP
 import json
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -13,6 +14,11 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 from store import RaftStoreNode, make_store_handler
 from verifier import verify_from_snapshots

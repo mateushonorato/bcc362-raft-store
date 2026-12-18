@@ -4,23 +4,23 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
 
 ## Mapa Rápido de Arquivos
 
-- **Núcleo do Sistema:**
-  - `store.py` — Réplica Raft do Cluster Store (`RaftStoreNode`): eleição, WAL em `log.jsonl`/`meta.json` com `fsync`, máquina de estados de R, deduplicação atômica (`_apply_committed_locked`), proteção por *fencing token*, leituras (`linearizable` via *ReadIndex* e `local`) e hooks F2 (`/admin/fault`).
-  - `node.py` — Nó do Cluster Sync (`NaimiTrehelNode`): protocolo Naimi–Tréhel, geração de `fencing_token`, descoberta do líder Raft (`307 NOT_LEADER` + *cooldown* em `503`/falha) e liberação garantida em `finally`.
-  - `client.py` — Gerador de carga com `request_id` estável entre reenvios, *backoff* exponencial e auditoria de tentativas/resultados.
-  - `observer.py` — Observador passivo (`BEGIN`/`END` para `overlap=0`) e consolidador `/audit/report`.
-  - `verifier.py` — Verificador oficial pós-execução (4 classes, perdas confirmadas e convergência de réplicas).
+- **Núcleo do Sistema (`src/`):**
+  - `src/store.py` — Réplica Raft do Cluster Store (`RaftStoreNode`): eleição, WAL em `log.jsonl`/`meta.json` com `fsync`, máquina de estados de R, deduplicação atômica (`_apply_committed_locked`), proteção por *fencing token*, leituras (`linearizable` via *ReadIndex* e `local`) e hooks F2 (`/admin/fault`).
+  - `src/node.py` — Nó do Cluster Sync (`NaimiTrehelNode`): protocolo Naimi–Tréhel, geração de `fencing_token`, descoberta do líder Raft (`307 NOT_LEADER` + *cooldown* em `503`/falha) e liberação garantida em `finally`.
+  - `src/client.py` — Gerador de carga com `request_id` estável entre reenvios, *backoff* exponencial e auditoria de tentativas/resultados.
+  - `src/observer.py` — Observador passivo (`BEGIN`/`END` para `overlap=0`) e consolidador `/audit/report`.
+  - `src/verifier.py` — Verificador oficial pós-execução (4 classes, perdas confirmadas e convergência de réplicas).
 - **Automação, Gráficos e Dashboard:**
-  - `collect_metrics_tp3.py` — Orquestrador dos 11 cenários experimentais em Docker Compose (`--mode local`) e Docker Swarm (`--mode swarm`).
+  - `src/collect_metrics_tp3.py` — Orquestrador dos 11 cenários experimentais em Docker Compose (`--mode local`) e Docker Swarm (`--mode swarm`).
   - `results/generate_architecture_diagram.py` — Gera o diagrama de arquitetura em alta resolução (`results/charts/00_arquitetura_tp3.png`).
   - `results/generate_charts_tp3.py` — Gera os 5 gráficos experimentais (`results/charts/01..05*.png`) a partir dos CSVs.
   - `dashboard/` — Interface Web FastAPI/WebSocket em tempo real (`dashboard/server.py`, `dashboard/static/index.html`).
   - `azure/cluster.sh` — Gerenciamento da stack Multi-AZ na Azure (`start`, `deploy`, `verify`, `status`, `stop`, `destroy`).
 - **Testes e Documentação:**
   - `tests/test_raft.py`, `tests/test_sync_client_observer.py` e `tests/test_dashboard_metrics.py` — Suíte `unittest` sem dependência de Docker.
-  - [GLOSSARY.md](GLOSSARY.md) — Definições canônicas dos termos de domínio do TP3.
+  - [docs/GLOSSARY.md](docs/GLOSSARY.md) — Definições canônicas dos termos de domínio do TP3.
   - [docs/adr/](docs/adr/) — Registros de decisão arquitetural (ADRs).
-  - [SLIDES_OUTLINE.md](SLIDES_OUTLINE.md) — Roteiro dos 16 slides e demonstração ao vivo de 8 minutos.
+  - [docs/SLIDES.pdf](docs/SLIDES.pdf) — Apresentação do seminário (16 slides).
 
 ## Comandos Essenciais
 

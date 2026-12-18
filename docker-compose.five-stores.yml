@@ -14,7 +14,7 @@ services:
   store4:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "store.py"]
+    command: ["python", "src/store.py"]
     restart: "no"
     environment:
       STORE_ID: "store4"
@@ -35,7 +35,7 @@ services:
   store5:
     build: .
     image: sd2-tp3:latest
-    command: ["python", "store.py"]
+    command: ["python", "src/store.py"]
     restart: "no"
     environment:
       STORE_ID: "store5"

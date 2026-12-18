@@ -2,7 +2,7 @@
 
 - **Status:** Aceito
 - **Data:** 2026-12-13
-- **Escopo:** [store.py](../../store.py) (`_apply_committed_locked`, `handle_write`) e [node.py](../../node.py) (`acquire`, `release`, `write_to_store`)
+- **Escopo:** [src/store.py](../../src/store.py) (`_apply_committed_locked`, `handle_write`) e [src/node.py](../../src/node.py) (`acquire`, `release`, `write_to_store`)
 
 ## Contexto
 

@@ -29,7 +29,6 @@ jobs:
         run: |
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.five-stores.yml config -q
-          docker compose -f docker-compose.yml -f docker-compose.unequal.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.dashboard.yml config -q
 
       - name: Validar links relativos em Markdown e proibir links file://
@@ -41,9 +40,8 @@ jobs:
 
           md_files = [
               pathlib.Path("README.md"),
-              pathlib.Path("SLIDES_OUTLINE.md"),
-              pathlib.Path("GLOSSARY.md"),
               pathlib.Path("AGENTS.md"),
+              pathlib.Path("docs/GLOSSARY.md"),
               *sorted(pathlib.Path("docs/adr").glob("*.md")),
           ]
           link_re = re.compile(r'(?:\[[^\]]*\]\(|src=")([^)#"\s]+)')

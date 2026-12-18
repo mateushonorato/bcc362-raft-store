@@ -4,12 +4,18 @@ BCC362 — Sistemas Distribuídos | UFOP
 """
 
 import json
+import sys
 import threading
 import time
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
+
+SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 import client as client_mod
 import node as node_mod
