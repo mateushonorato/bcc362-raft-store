@@ -85,9 +85,11 @@ const TP3State = {
     lastVerifierRCounter: null,
 
     // WAL completo (mesclado entre /api/store/wal + snapshots incrementais)
+    walLimit: 50, // 10 | 50 | 0 (Todas)
+    walOrder: 'asc', // 'asc' (#1 -> #N) | 'desc' (#N -> #1)
     fullWalByStore: {},
     lastWalFingerprint: '',
-    walPinnedRight: true,
+    walPinnedLatest: true,
     walSavedScrollLeft: null,
     walLastFetchMs: 0,
     walLastKnownMaxIdx: 0,
@@ -409,6 +411,33 @@ function toggleHistoryOrder() {
     renderHistoryTable();
 }
 
+function setWalLimit(limit) {
+    TP3State.walLimit = Number(limit);
+    TP3State.walPinnedLatest = true;
+    TP3State.walSavedScrollLeft = null;
+    TP3State.lastWalFingerprint = '';
+    document.querySelectorAll('[data-wal-limit]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.walLimit) === TP3State.walLimit);
+    });
+    patchWalXrayTracks(getStoreMetaSummary());
+}
+
+function toggleWalOrder() {
+    TP3State.walOrder = TP3State.walOrder === 'asc' ? 'desc' : 'asc';
+    TP3State.walPinnedLatest = true;
+    TP3State.walSavedScrollLeft = null;
+    TP3State.lastWalFingerprint = '';
+    const btn = document.getElementById('wal-order-btn');
+    if (btn) {
+        btn.textContent = TP3State.walOrder === 'asc' ? '→ #1→#N' : '← #N→#1';
+    }
+    const endBtn = document.getElementById('btn-wal-end');
+    if (endBtn) {
+        endBtn.textContent = TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤';
+    }
+    patchWalXrayTracks(getStoreMetaSummary());
+}
+
 function setDemoScene(sceneId) {
     TP3State.demoScene = sceneId;
     if (TP3State.dMode === 'demo') {
@@ -632,7 +661,13 @@ function renderWalXrayPanelHTML() {
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     <span class="tp3-status-pill" id="wal-window-pill">WAL: 0 entradas</span>
-                    <button class="tp3-btn-mini" id="btn-wal-end" style="display:none;" onclick="scrollWalToEnd()">Ir ao final ⇥</button>
+                    <div class="history-limit-pills" role="group" aria-label="Quantidade de entradas no WAL">
+                        <button class="hist-limit-btn ${TP3State.walLimit === 10 ? 'active' : ''}" data-wal-limit="10" onclick="setWalLimit(10)">10</button>
+                        <button class="hist-limit-btn ${TP3State.walLimit === 50 ? 'active' : ''}" data-wal-limit="50" onclick="setWalLimit(50)">50</button>
+                        <button class="hist-limit-btn ${TP3State.walLimit === 0 ? 'active' : ''}" data-wal-limit="0" onclick="setWalLimit(0)" id="wal-limit-all-btn">Todas</button>
+                    </div>
+                    <button class="tp3-btn-mini" id="wal-order-btn" onclick="toggleWalOrder()" title="Alternar ordem das entradas WAL (#1→#N vs #N→#1)">${TP3State.walOrder === 'asc' ? '→ #1→#N' : '← #N→#1'}</button>
+                    <button class="tp3-btn-mini" id="btn-wal-end" style="display:none;" onclick="scrollWalToEnd()">${TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤'}</button>
                 </div>
             </div>
             ${renderKpiStripHTML()}
@@ -1114,11 +1149,16 @@ function patchRaftTriangleSvgAndCards(meta) {
 // ============================================================================
 // RAIO-X DO WAL COMPLETO + SCROLL SINCRONIZADO + FADE/BLUR NAS BORDAS
 // ============================================================================
+function isWalScrollAtLatest(sc) {
+    if (TP3State.walOrder === 'desc') return sc.scrollLeft <= 28;
+    return (sc.scrollWidth - sc.clientWidth - sc.scrollLeft) <= 28;
+}
+
 function updateWalFadeStates() {
     const scrollers = Array.from(document.querySelectorAll('.wal-slots-scroll'));
     if (scrollers.length === 0) return;
 
-    let anyLeftHidden = false;
+    let anyAwayFromLatest = false;
     scrollers.forEach((sc) => {
         const vp = sc.closest('.wal-slots-viewport');
         if (!vp) return;
@@ -1126,12 +1166,15 @@ function updateWalFadeStates() {
         const rightHidden = (sc.scrollWidth - sc.clientWidth - sc.scrollLeft) > 8;
         vp.classList.toggle('has-left-fade', leftHidden);
         vp.classList.toggle('has-right-fade', rightHidden);
-        if (rightHidden) anyLeftHidden = true;
+        if (TP3State.walOrder === 'desc' ? leftHidden : rightHidden) {
+            anyAwayFromLatest = true;
+        }
     });
 
     const btnEnd = document.getElementById('btn-wal-end');
     if (btnEnd) {
-        btnEnd.style.display = anyLeftHidden ? 'inline-flex' : 'none';
+        btnEnd.textContent = TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤';
+        btnEnd.style.display = anyAwayFromLatest ? 'inline-flex' : 'none';
     }
 }
 
@@ -1143,7 +1186,7 @@ function attachWalScrollSync() {
             isSyncingWalScroll = true;
             const targetLeft = sc.scrollLeft;
             TP3State.walSavedScrollLeft = targetLeft;
-            TP3State.walPinnedRight = (sc.scrollWidth - sc.clientWidth - targetLeft) <= 28;
+            TP3State.walPinnedLatest = isWalScrollAtLatest(sc);
             scrollers.forEach((other) => {
                 if (other !== sc && Math.abs(other.scrollLeft - targetLeft) > 1) {
                     other.scrollLeft = targetLeft;
@@ -1156,10 +1199,11 @@ function attachWalScrollSync() {
 }
 
 function scrollWalToEnd() {
-    TP3State.walPinnedRight = true;
+    TP3State.walPinnedLatest = true;
     const scrollers = document.querySelectorAll('.wal-slots-scroll');
     scrollers.forEach((sc) => {
-        sc.scrollTo({ left: sc.scrollWidth, behavior: 'smooth' });
+        const target = TP3State.walOrder === 'desc' ? 0 : sc.scrollWidth;
+        sc.scrollTo({ left: target, behavior: 'smooth' });
     });
     setTimeout(updateWalFadeStates, 250);
 }
@@ -1175,7 +1219,7 @@ function nudgeWalScroll(direction) {
     const target = Math.max(0, Math.min(maxScroll, ref.scrollLeft + direction * step));
 
     TP3State.walSavedScrollLeft = target;
-    TP3State.walPinnedRight = (maxScroll - target) <= 28;
+    TP3State.walPinnedLatest = TP3State.walOrder === 'desc' ? (target <= 28) : ((maxScroll - target) <= 28);
     isSyncingWalScroll = true;
     scrollers.forEach((sc) => {
         sc.scrollTo({ left: target, behavior: 'smooth' });
@@ -1221,11 +1265,21 @@ function patchWalXrayTracks(meta) {
         if (ll > maxIdx) maxIdx = ll;
     });
 
+    const startIdx = (maxIdx > 0 && TP3State.walLimit > 0)
+        ? Math.max(1, maxIdx - TP3State.walLimit + 1)
+        : 1;
+    const endIdx = maxIdx;
+
+    const allWalBtn = document.getElementById('wal-limit-all-btn');
+    if (allWalBtn) {
+        allWalBtn.textContent = maxIdx > 0 ? `Todas (${maxIdx})` : 'Todas';
+    }
+
     // Atualiza pill informativo no cabeçalho
     const walPill = document.getElementById('wal-window-pill');
     if (walPill) {
         walPill.textContent = maxIdx > 0
-            ? `WAL: #1–#${maxIdx} (${maxIdx} slots · ${noopSet.size} NOOP)`
+            ? `WAL: #${startIdx}–#${endIdx} (${maxIdx} slots · ${noopSet.size} NOOP)`
             : 'WAL: 0 entradas';
     }
 
@@ -1234,7 +1288,7 @@ function patchWalXrayTracks(meta) {
         const r = replicas[sid] || {};
         const eMap = byStoreMap[sid] || {};
         const tailKeys = [];
-        for (let i = Math.max(1, maxIdx - 16); i <= maxIdx; i++) {
+        for (let i = Math.max(startIdx, maxIdx - 16); i <= maxIdx; i++) {
             const en = eMap[i];
             if (en) tailKeys.push(`${i}:${en.term}:${en.type}`);
         }
@@ -1246,7 +1300,7 @@ function patchWalXrayTracks(meta) {
             tailKeys.join('|')
         ].join(';');
     });
-    const fingerprint = `${maxIdx}::${fpParts.join('||')}`;
+    const fingerprint = `${TP3State.walLimit}:${TP3State.walOrder}:${maxIdx}::${fpParts.join('||')}`;
     if (fingerprint === TP3State.lastWalFingerprint) {
         return;
     }
@@ -1254,10 +1308,19 @@ function patchWalXrayTracks(meta) {
     // Preserva scroll atual antes de atualizar o DOM
     const firstScrollBefore = document.querySelector('.wal-slots-scroll');
     if (firstScrollBefore) {
-        TP3State.walPinnedRight = (firstScrollBefore.scrollWidth - firstScrollBefore.clientWidth - firstScrollBefore.scrollLeft) <= 28;
+        TP3State.walPinnedLatest = isWalScrollAtLatest(firstScrollBefore);
         TP3State.walSavedScrollLeft = firstScrollBefore.scrollLeft;
     }
     TP3State.lastWalFingerprint = fingerprint;
+
+    const indices = [];
+    if (maxIdx > 0) {
+        if (TP3State.walOrder === 'desc') {
+            for (let i = endIdx; i >= startIdx; i--) indices.push(i);
+        } else {
+            for (let i = startIdx; i <= endIdx; i++) indices.push(i);
+        }
+    }
 
     const tracksHTML = storeIds.map((sid) => {
         const r = replicas[sid] || { store_id: sid, role: 'CRASHED', alive: false };
@@ -1278,7 +1341,17 @@ function patchWalXrayTracks(meta) {
             slotsHTML = '<div class="wal-slot is-empty" style="width:200px;">Nenhuma entrada WAL ainda</div>';
         } else {
             let commitDividerPlaced = false;
-            for (let idx = 1; idx <= maxIdx; idx++) {
+            const dividerHtml = `
+                <div class="commit-divider-wrap" title="Fronteira de commit_index = ${commitIdx}">
+                    <span class="commit-divider-pill">✔ ${commitIdx}</span>
+                    <div class="commit-divider-line"></div>
+                </div>
+            `;
+            for (const idx of indices) {
+                if (TP3State.walOrder === 'desc' && !commitDividerPlaced && idx === commitIdx) {
+                    slotsHTML += dividerHtml;
+                    commitDividerPlaced = true;
+                }
                 const entry = eMap[idx];
                 if (entry) {
                     const tNum = Number(entry.term || 0);
@@ -1307,13 +1380,8 @@ function patchWalXrayTracks(meta) {
                         </div>
                     `;
                 }
-                if (!commitDividerPlaced && idx === commitIdx) {
-                    slotsHTML += `
-                        <div class="commit-divider-wrap" title="Fronteira de commit_index = ${commitIdx}">
-                            <span class="commit-divider-pill">✔ ${commitIdx}</span>
-                            <div class="commit-divider-line"></div>
-                        </div>
-                    `;
+                if (TP3State.walOrder === 'asc' && !commitDividerPlaced && idx === commitIdx) {
+                    slotsHTML += dividerHtml;
                     commitDividerPlaced = true;
                 }
             }
@@ -1340,11 +1408,11 @@ function patchWalXrayTracks(meta) {
                     <button class="${btnCls}" style="margin-top:2px;" ${disabledAttr} onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
                 </div>
                 <div class="wal-slots-viewport">
-                    <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas anteriores" aria-label="Rolar WAL para a esquerda"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.5,3 5.5,8 10.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas à esquerda" aria-label="Rolar WAL para a esquerda"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.75,3.5 6.25,8 10.75,12.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                     <div class="wal-slots-scroll">
                         <div class="wal-slots-row">${slotsHTML}</div>
                     </div>
-                    <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas mais recentes" aria-label="Rolar WAL para a direita"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.5,3 10.5,8 5.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas à direita" aria-label="Rolar WAL para a direita"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.25,3.5 9.75,8 5.25,12.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                 </div>
             </div>
         `;
@@ -1356,8 +1424,10 @@ function patchWalXrayTracks(meta) {
     requestAnimationFrame(() => {
         isSyncingWalScroll = true;
         document.querySelectorAll('.wal-slots-scroll').forEach((sc) => {
-            if (TP3State.walPinnedRight || TP3State.walSavedScrollLeft === null) {
-                sc.scrollLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
+            if (TP3State.walPinnedLatest || TP3State.walSavedScrollLeft === null) {
+                sc.scrollLeft = TP3State.walOrder === 'desc'
+                    ? 0
+                    : Math.max(0, sc.scrollWidth - sc.clientWidth);
             } else {
                 sc.scrollLeft = TP3State.walSavedScrollLeft;
             }
@@ -1873,7 +1943,7 @@ function handleIncomingEvent(data) {
             TP3State.awaitingElectionFromLeader = null;
             TP3State.fullWalByStore = {};
             TP3State.lastWalFingerprint = '';
-            TP3State.walPinnedRight = true;
+            TP3State.walPinnedLatest = true;
             TP3State.walSavedScrollLeft = null;
             TP3State.fullHistory = [];
             TP3State.fullHistoryTotal = 0;
