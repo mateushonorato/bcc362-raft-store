@@ -163,6 +163,7 @@ let recoverAllInFlight = false;
 let forceQuorumLossInFlight = false;
 const storeActionInFlight = new Set();
 const storeActionCooldownUntil = new Map();
+const storeActionCooldownTimers = new Map();
 let singleWriteCursor = 0;
 let singleWriteInFlight = false;
 let singleWriteTargetNode = null;
@@ -1107,31 +1108,47 @@ function patchBridgeAndCpWall(meta) {
             const pktTxt = (last && last.outcome === 'UNKNOWN')
                 ? `⚠️ ${escapeHtml(last.nodeId || 'node')} bateu no Muro CP → UNKNOWN`
                 : '🔒 Store sem quórum: escritas bloqueadas (UNKNOWN)';
-            track.innerHTML = `
+            const nextTrackHtml = `
                 <div class="bridge-rail"></div>
                 <div style="display:flex; flex-direction:column; align-items:center; gap:5px; z-index:2;">
                     <div class="cp-wall-bar">${pktTxt}</div>
-                    ${!isReplayMode ? `<button class="tp3-btn-mini" onclick="recoverAllStores()">🔄 Restaurar Quórum</button>` : ''}
+                    ${!isReplayMode ? `<button class="tp3-btn-mini" ${recoverAllInFlight ? 'disabled' : ''} onclick="recoverAllStores()">${recoverAllInFlight ? '⏳ Restaurando...' : '🔄 Restaurar Quórum'}</button>` : ''}
                 </div>
             `;
-            subs.innerHTML = `
+            const nextSubsHtml = `
                 <span class="bridge-chip chip-safe">🔓 Sync entra e libera token (0 deadlock)</span>
                 <span class="bridge-chip">Bloqueios CP: <b>${TP3State.bridge.cpBlockedCount}</b></span>
             `;
+            if (track.dataset.lastHtml !== nextTrackHtml) {
+                track.innerHTML = nextTrackHtml;
+                track.dataset.lastHtml = nextTrackHtml;
+            }
+            if (subs.dataset.lastHtml !== nextSubsHtml) {
+                subs.innerHTML = nextSubsHtml;
+                subs.dataset.lastHtml = nextSubsHtml;
+            }
         } else if (isFence) {
             zone.className = 'stage-zone bridge-zone mode-fence';
             modePill.textContent = '🛡️ ESCUDO 409';
             modePill.className = 'tp3-status-pill';
-            track.innerHTML = `
+            const nextTrackHtml = `
                 <div class="bridge-rail"></div>
                 <div class="bridge-packet-pill pkt-fence">
                     🛡️ 409 STALE_FENCING_TOKEN (f=${last.fencingToken ?? '?'} &lt; ${last.maxFence ?? '?'})
                 </div>
             `;
-            subs.innerHTML = `
+            const nextSubsHtml = `
                 <span class="bridge-chip">Rejeições F1: <b>${TP3State.store.fencing_rejections ?? 0}</b></span>
                 <span class="bridge-chip chip-safe">R protegido contra escrita atrasada</span>
             `;
+            if (track.dataset.lastHtml !== nextTrackHtml) {
+                track.innerHTML = nextTrackHtml;
+                track.dataset.lastHtml = nextTrackHtml;
+            }
+            if (subs.dataset.lastHtml !== nextSubsHtml) {
+                subs.innerHTML = nextSubsHtml;
+                subs.dataset.lastHtml = nextSubsHtml;
+            }
         } else {
             zone.className = 'stage-zone bridge-zone mode-ok';
             modePill.textContent = 'CANAL ATIVO';
@@ -1146,11 +1163,19 @@ function patchBridgeAndCpWall(meta) {
                 pktCls += ' pkt-fence';
                 pktMsg = `🛡️ Último 409 Fencing bloqueado (${escapeHtml(last.requestId || 'F1')})`;
             }
-            track.innerHTML = `<div class="bridge-rail"></div><div class="${pktCls}">${pktMsg}</div>`;
-            subs.innerHTML = `
+            const nextTrackHtml = `<div class="bridge-rail"></div><div class="${pktCls}">${pktMsg}</div>`;
+            const nextSubsHtml = `
                 <span class="bridge-chip chip-safe">🔓 Exclusão mútua ativa</span>
                 <span class="bridge-chip">Fence max: <b>${TP3State.store.max_fencing_token ?? 0}</b></span>
             `;
+            if (track.dataset.lastHtml !== nextTrackHtml) {
+                track.innerHTML = nextTrackHtml;
+                track.dataset.lastHtml = nextTrackHtml;
+            }
+            if (subs.dataset.lastHtml !== nextSubsHtml) {
+                subs.innerHTML = nextSubsHtml;
+                subs.dataset.lastHtml = nextSubsHtml;
+            }
         }
     });
 }
@@ -1412,15 +1437,32 @@ function patchRaftTriangleSvgAndCards(meta) {
 // RAIO-X DO WAL COMPLETO + SCROLL SINCRONIZADO + FADE/BLUR NAS BORDAS
 // ============================================================================
 function isStoreActionBlocked(sid) {
+    const until = storeActionCooldownUntil.get(sid) || 0;
+    if (until > 0 && until <= Date.now()) {
+        storeActionCooldownUntil.delete(sid);
+    }
     return storeActionInFlight.has(sid)
         || recoverAllInFlight
         || (storeActionCooldownUntil.get(sid) || 0) > Date.now();
 }
 
-function setStoreCooldown(sid, ms = 1200) {
+function setStoreCooldown(sid, ms = 1550) {
     if (!sid) return;
-    storeActionCooldownUntil.set(sid, Date.now() + ms);
-    setTimeout(() => patchAll(), ms + 50);
+    const until = Date.now() + ms;
+    storeActionCooldownUntil.set(sid, until);
+    const prevTimer = storeActionCooldownTimers.get(sid);
+    if (prevTimer) clearTimeout(prevTimer);
+    const scheduleRelease = () => {
+        const remaining = (storeActionCooldownUntil.get(sid) || 0) - Date.now();
+        if (remaining > 0) {
+            storeActionCooldownTimers.set(sid, setTimeout(scheduleRelease, remaining + 25));
+            return;
+        }
+        storeActionCooldownUntil.delete(sid);
+        storeActionCooldownTimers.delete(sid);
+        patchAll();
+    };
+    storeActionCooldownTimers.set(sid, setTimeout(scheduleRelease, ms + 40));
 }
 
 function getWidestWalScroller() {
@@ -1464,13 +1506,15 @@ function updateWalFadeStates() {
 function attachWalScrollSync() {
     const scrollers = Array.from(document.querySelectorAll('.wal-slots-scroll'));
     scrollers.forEach((sc) => {
+        if (sc.dataset.scrollSyncBound === '1') return;
+        sc.dataset.scrollSyncBound = '1';
         sc.addEventListener('scroll', () => {
             if (isSyncingWalScroll) return;
             isSyncingWalScroll = true;
             const targetLeft = sc.scrollLeft;
             TP3State.walSavedScrollLeft = targetLeft;
             TP3State.walPinnedLatest = isWalScrollAtLatest(sc);
-            scrollers.forEach((other) => {
+            document.querySelectorAll('.wal-slots-scroll').forEach((other) => {
                 if (other !== sc && Math.abs(other.scrollLeft - targetLeft) > 1) {
                     other.scrollLeft = targetLeft;
                 }
@@ -1541,12 +1585,122 @@ function nudgeWalScroll(direction) {
     }, 320);
 }
 
+function buildWalTrackShellHTML(sid, totalCount) {
+    return `
+        <div class="wal-track role-follower" data-wal-store="${sid}">
+            <div class="wal-meta-col">
+                <div class="wal-meta-top">
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <b>${sid}</b>
+                        <span class="az-tag" data-wal-field="zone">${getStoreZoneTag(sid, totalCount)}</span>
+                    </div>
+                    <span class="store-role-badge role-FOLLOWER" data-wal-field="role">FOLLOWER</span>
+                </div>
+                <div class="wal-meta-nums">
+                    <span>T: <b data-wal-field="term">0</b></span>
+                    <span>Log: <b data-wal-field="log">0</b></span>
+                    <span>Commit: <b data-wal-field="commit">0</b></span>
+                    <span>R: <b data-wal-field="counter">0</b></span>
+                    <span>Confl.: <b data-wal-field="confl">0</b></span>
+                </div>
+                <div class="wal-meta-hook" data-wal-field="hook" style="display:none;"></div>
+                <button type="button" class="store-card-action" data-wal-field="action-btn" style="margin-top:2px;" onclick="toggleStoreCrashRecover('${sid}')">💀 Derrubar ${sid}</button>
+            </div>
+            <div class="wal-slots-viewport">
+                <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas à esquerda" aria-label="Rolar WAL para a esquerda"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.5,3 5.5,8 10.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <div class="wal-slots-scroll">
+                    <div class="wal-slots-row" data-wal-field="slots"></div>
+                </div>
+                <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas à direita" aria-label="Rolar WAL para a direita"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.5,3 10.5,8 5.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+        </div>
+    `;
+}
+
 function patchWalXrayTracks(meta) {
     const containers = document.querySelectorAll('[data-bind="wal-tracks"]');
     if (containers.length === 0) return;
 
     const { replicas, ids } = meta;
     const storeIds = ids.length > 0 ? ids : ['store1', 'store2', 'store3'];
+    const storeIdsKey = storeIds.join(',');
+
+    // Garante estrutura DOM persistente por trilha: só recria se a lista de stores mudar (3 <-> 5 ou mount inicial).
+    // Assim os botões Derrubar/Reintegrar NUNCA são destruídos nem piscam quando chegam novos termos!
+    let shellRebuilt = false;
+    containers.forEach((c) => {
+        if (c.dataset.walStoreIds !== storeIdsKey) {
+            c.innerHTML = storeIds.map((sid) => buildWalTrackShellHTML(sid, storeIds.length)).join('');
+            c.dataset.walStoreIds = storeIdsKey;
+            shellRebuilt = true;
+        }
+    });
+    if (shellRebuilt) {
+        TP3State.lastWalFingerprint = '';
+        attachWalScrollSync();
+    }
+
+    // Atualiza metadados e estado dos botões in-place SEMPRE (sem depender do fingerprint dos slots WAL).
+    // Corrige definitivamente o botão travado em disabled após expirar cooldown sem carga.
+    containers.forEach((c) => {
+        storeIds.forEach((sid) => {
+            const track = c.querySelector(`.wal-track[data-wal-store="${sid}"]`);
+            if (!track) return;
+            const r = replicas[sid] || { store_id: sid, role: 'CRASHED', alive: false };
+            const isAlive = Boolean(r.alive);
+            const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
+            const commitIdx = Number(r.commit_index || 0);
+            const isPending = storeActionInFlight.has(sid) || (recoverAllInFlight && !isAlive);
+            const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
+            const btnLbl = isPending
+                ? (isAlive ? `⏳ Derrubando ${sid}...` : `⏳ Reintegrando ${sid}...`)
+                : (isAlive ? `💀 Derrubar ${sid}` : `🔄 Reintegrar ${sid}`);
+            const shouldDisable = isReplayMode || isStoreActionBlocked(sid);
+            const hooksText = (r.active_hooks || []).length > 0 ? `🪝 Hook armado: ${r.active_hooks.join(', ')}` : '';
+
+            const targetTrackCls = `wal-track role-${role.toLowerCase()}`;
+            if (track.className !== targetTrackCls) track.className = targetTrackCls;
+
+            const zoneEl = track.querySelector('[data-wal-field="zone"]');
+            const nextZone = getStoreZoneTag(sid, storeIds.length);
+            if (zoneEl && zoneEl.textContent !== nextZone) zoneEl.textContent = nextZone;
+
+            const roleEl = track.querySelector('[data-wal-field="role"]');
+            if (roleEl) {
+                const nextRoleCls = `store-role-badge role-${role}`;
+                if (roleEl.className !== nextRoleCls) roleEl.className = nextRoleCls;
+                if (roleEl.textContent !== role) roleEl.textContent = role;
+            }
+
+            const setText = (field, val) => {
+                const el = track.querySelector(`[data-wal-field="${field}"]`);
+                const s = String(val);
+                if (el && el.textContent !== s) el.textContent = s;
+            };
+            setText('term', r.term ?? 0);
+            setText('log', r.log_length ?? 0);
+            setText('commit', commitIdx);
+            setText('counter', r.counter ?? 0);
+            setText('confl', r.log_conflicts_resolved ?? 0);
+
+            const hookEl = track.querySelector('[data-wal-field="hook"]');
+            if (hookEl) {
+                if (hooksText) {
+                    if (hookEl.textContent !== hooksText) hookEl.textContent = hooksText;
+                    hookEl.style.display = '';
+                } else {
+                    hookEl.style.display = 'none';
+                }
+            }
+
+            const btnEl = track.querySelector('[data-wal-field="action-btn"]');
+            if (btnEl) {
+                if (btnEl.className !== btnCls) btnEl.className = btnCls;
+                if (btnEl.textContent !== btnLbl) btnEl.textContent = btnLbl;
+                if (btnEl.disabled !== shouldDisable) btnEl.disabled = shouldDisable;
+            }
+        });
+    });
 
     let maxIdx = 0;
     const byStoreMap = {};
@@ -1590,7 +1744,7 @@ function patchWalXrayTracks(meta) {
             : 'WAL: 0 entradas';
     }
 
-    // Dirty-check com hash da janela visível inteira (detecta preenchimento de lacunas em qualquer posição)
+    // Dirty-check exclusivamente para os slots do WAL (mudanças de termo/role sem alterar slots não re-renderizam nada)
     const fpParts = storeIds.map((sid) => {
         const r = replicas[sid] || {};
         const eMap = byStoreMap[sid] || {};
@@ -1606,15 +1760,13 @@ function patchWalXrayTracks(meta) {
             windowHash = Math.imul(windowHash, 16777619) >>> 0;
         }
         return [
-            sid, r.alive ? 1 : 0, r.role, r.term, r.log_length, r.commit_index,
-            r.counter, r.log_conflicts_resolved, (r.active_hooks || []).join(','),
-            storeActionInFlight.has(sid) ? 1 : 0,
+            sid, r.log_length, r.commit_index,
             Object.keys(eMap).length,
             visibleCount,
             windowHash
         ].join(';');
     });
-    const fingerprint = `${TP3State.walLimit}:${TP3State.walOrder}:${maxIdx}::${fpParts.join('||')}`;
+    const fingerprint = `${storeIdsKey}:${TP3State.walLimit}:${TP3State.walOrder}:${maxIdx}::${fpParts.join('||')}`;
     if (fingerprint === TP3State.lastWalFingerprint) {
         return;
     }
@@ -1638,18 +1790,10 @@ function patchWalXrayTracks(meta) {
         }
     }
 
-    const tracksHTML = storeIds.map((sid) => {
+    const slotsByStore = {};
+    storeIds.forEach((sid) => {
         const r = replicas[sid] || { store_id: sid, role: 'CRASHED', alive: false };
-        const isAlive = Boolean(r.alive);
-        const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
         const commitIdx = Number(r.commit_index || 0);
-        const isPending = storeActionInFlight.has(sid) || (recoverAllInFlight && !isAlive);
-        const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
-        const btnLbl = isPending
-            ? (isAlive ? `⏳ Derrubando ${sid}...` : `⏳ Reintegrando ${sid}...`)
-            : (isAlive ? `💀 Derrubar ${sid}` : `🔄 Reintegrar ${sid}`);
-        const disabledAttr = (isReplayMode || isStoreActionBlocked(sid)) ? 'disabled' : '';
-        const hooks = (r.active_hooks || []).length > 0 ? `🪝 Hook armado: ${r.active_hooks.join(', ')}` : '';
         const eMap = byStoreMap[sid] || {};
 
         let slotsHTML = '';
@@ -1702,41 +1846,16 @@ function patchWalXrayTracks(meta) {
                 }
             }
         }
+        slotsByStore[sid] = slotsHTML;
+    });
 
-        return `
-            <div class="wal-track role-${role.toLowerCase()}">
-                <div class="wal-meta-col">
-                    <div class="wal-meta-top">
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <b>${sid}</b>
-                            <span class="az-tag">${getStoreZoneTag(sid, storeIds.length)}</span>
-                        </div>
-                        <span class="store-role-badge role-${role}">${role}</span>
-                    </div>
-                    <div class="wal-meta-nums">
-                        <span>T: <b>${r.term ?? 0}</b></span>
-                        <span>Log: <b>${r.log_length ?? 0}</b></span>
-                        <span>Commit: <b>${commitIdx}</b></span>
-                        <span>R: <b>${r.counter ?? 0}</b></span>
-                        <span>Confl.: <b>${r.log_conflicts_resolved ?? 0}</b></span>
-                    </div>
-                    ${hooks ? `<div class="wal-meta-hook">${escapeHtml(hooks)}</div>` : ''}
-                    <button class="${btnCls}" style="margin-top:2px;" ${disabledAttr} onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
-                </div>
-                <div class="wal-slots-viewport">
-                    <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas à esquerda" aria-label="Rolar WAL para a esquerda"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.5,3 5.5,8 10.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                    <div class="wal-slots-scroll">
-                        <div class="wal-slots-row">${slotsHTML}</div>
-                    </div>
-                    <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas à direita" aria-label="Rolar WAL para a direita"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.5,3 10.5,8 5.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                </div>
-            </div>
-        `;
-    }).join('');
+    containers.forEach((c) => {
+        storeIds.forEach((sid) => {
+            const slotsRow = c.querySelector(`.wal-track[data-wal-store="${sid}"] [data-wal-field="slots"]`);
+            if (slotsRow) slotsRow.innerHTML = slotsByStore[sid];
+        });
+    });
 
-    containers.forEach((c) => { c.innerHTML = tracksHTML; });
-
-    attachWalScrollSync();
     walScrollRestored = false;
     isSyncingWalScroll = true;
     const applyScrollPosition = () => {
@@ -2272,6 +2391,9 @@ function handleIncomingEvent(data) {
                 fullWalRetryTimer = null;
             }
             TP3State.lastWalFingerprint = '';
+            storeActionCooldownTimers.forEach((t) => clearTimeout(t));
+            storeActionCooldownTimers.clear();
+            storeActionCooldownUntil.clear();
             TP3State.walPinnedLatest = true;
             TP3State.walSavedScrollLeft = null;
             TP3State.fullHistory = [];
@@ -2637,6 +2759,7 @@ async function recoverAllStores() {
         }
         if (data.store) TP3State.store = data.store;
         const rec = data.recovered || [];
+        rec.forEach((sid) => setStoreCooldown(sid, 1550));
         setTp3Feedback(rec.length > 0 ? `✅ Restauradas e sincronizadas: ${rec.join(', ')}` : 'Todas as réplicas já estavam ativas.');
         patchAll();
         fetchFullWal(true);
@@ -2675,7 +2798,7 @@ async function toggleStoreCrashRecover(storeId) {
         setTp3Feedback(`Erro em ${storeId}: ${e.message || e}`, true);
     } finally {
         storeActionInFlight.delete(storeId);
-        setStoreCooldown(storeId, 1200);
+        setStoreCooldown(storeId, 1550);
         patchAll();
     }
 }
