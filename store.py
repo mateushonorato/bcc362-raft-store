@@ -206,7 +206,11 @@ class RaftStoreNode:
         self.applied_requests: dict[str, dict] = {}
         self.max_fencing_token: int = 0
         self.dedup_hits: int = 0
+        self.edge_dedup_hits: int = 0
+        self.applied_dedup_hits: int = 0
         self.fencing_rejections: int = 0
+        self.edge_fencing_rejections: int = 0
+        self.applied_fencing_rejections: int = 0
         self.resolved_conflicts: list[dict] = []
         self.log_conflicts_detected: int = 0
         self.log_conflicts_resolved: int = 0
@@ -337,7 +341,11 @@ class RaftStoreNode:
             self.applied_requests = {}
             self.max_fencing_token = 0
             self.dedup_hits = 0
+            self.edge_dedup_hits = 0
+            self.applied_dedup_hits = 0
             self.fencing_rejections = 0
+            self.edge_fencing_rejections = 0
+            self.applied_fencing_rejections = 0
             self.resolved_conflicts = []
             self.log_conflicts_detected = 0
             self.log_conflicts_resolved = 0
@@ -524,6 +532,7 @@ class RaftStoreNode:
                 if req_id in self.applied_requests:
                     # Deduplicação atômica no caminho de atualização de R:
                     # um pedido repetido (inclusive em novo índice/termo) nunca produz dois incrementos.
+                    self.applied_dedup_hits += 1
                     self.dedup_hits += 1
                     orig = self.applied_requests[req_id]
                     result = {
@@ -534,6 +543,7 @@ class RaftStoreNode:
                     }
                 elif fencing is not None and int(fencing) < self.max_fencing_token:
                     # Proteção contra escrita atrasada com fencing token obsoleto
+                    self.applied_fencing_rejections += 1
                     self.fencing_rejections += 1
                     result = {
                         "status": "STALE_FENCING_TOKEN",
@@ -1097,6 +1107,7 @@ class RaftStoreNode:
             # Como entradas aplicadas no log commitado do Raft são irreversíveis,
             # retornar o resultado original é sempre seguro e preserva linearizabilidade.
             if request_id in self.applied_requests:
+                self.edge_dedup_hits += 1
                 self.dedup_hits += 1
                 orig = self.applied_requests[request_id]
                 self.log_raft("DEDUP_HIT", f"req={request_id} já aplicado em R={orig['r_value']} (0 novo incremento)")
@@ -1114,6 +1125,7 @@ class RaftStoreNode:
 
             # Validação antecipada de fencing token obsoleto
             if fencing_token is not None and fencing_token < self.max_fencing_token:
+                self.edge_fencing_rejections += 1
                 self.fencing_rejections += 1
                 self.log_raft(
                     "FENCING_REJ",
@@ -1155,6 +1167,7 @@ class RaftStoreNode:
                 }
 
             if request_id in self.applied_requests:
+                self.edge_dedup_hits += 1
                 self.dedup_hits += 1
                 orig = self.applied_requests[request_id]
                 return 200, {
@@ -1368,7 +1381,11 @@ class RaftStoreNode:
                 "counter": self.counter,
                 "history_len": len(self.history),
                 "dedup_hits": self.dedup_hits,
+                "edge_dedup_hits": self.edge_dedup_hits,
+                "applied_dedup_hits": self.applied_dedup_hits,
                 "fencing_rejections": self.fencing_rejections,
+                "edge_fencing_rejections": self.edge_fencing_rejections,
+                "applied_fencing_rejections": self.applied_fencing_rejections,
                 "max_fencing_token": self.max_fencing_token,
                 "log_conflicts_detected": self.log_conflicts_detected,
                 "log_conflicts_resolved": self.log_conflicts_resolved,
@@ -1411,7 +1428,11 @@ class RaftStoreNode:
                 "counter": self.counter,
                 "max_fencing_token": self.max_fencing_token,
                 "dedup_hits": self.dedup_hits,
+                "edge_dedup_hits": self.edge_dedup_hits,
+                "applied_dedup_hits": self.applied_dedup_hits,
                 "fencing_rejections": self.fencing_rejections,
+                "edge_fencing_rejections": self.edge_fencing_rejections,
+                "applied_fencing_rejections": self.applied_fencing_rejections,
                 "log_conflicts_detected": self.log_conflicts_detected,
                 "log_conflicts_resolved": self.log_conflicts_resolved,
                 "resolved_conflicts": list(self.resolved_conflicts),

@@ -2895,6 +2895,8 @@ function rebuildReplayTo(targetIndex) {
     TP3State.fullWalByStore = {};
     TP3State.lastWalFingerprint = '';
     TP3State.fullHistory = [];
+    TP3State.fullHistoryTotal = 0;
+    TP3State.lastHistoryFingerprint = '';
     TP3State.logItems = [];
     TP3State.bridge = { lastOutcome: null, cpBlockedCount: 0, fencingBlockedCount: 0, pulseUntilMs: 0 };
 

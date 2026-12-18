@@ -255,6 +255,43 @@ class TestRaftUnit(unittest.TestCase):
         self.assertFalse(bad_rep["passed"])
         self.assertEqual(bad_rep["classification_counts"]["applied_multiple"], 1)
 
+    def test_verifier_does_not_triple_count_applied_dedup_or_fencing_across_replicas(self):
+        obs = {"overlap_events": 0, "max_concurrent": 1, "total_completed": 2}
+        audit = {
+            "final_by_request": {
+                "c1-001": {"outcome": "COMMITTED", "attempts": 2, "latency_ms": 20.0, "deduplicated": True},
+                "c2-001": {"outcome": "STALE_FENCING_TOKEN", "attempts": 1, "latency_ms": 10.0},
+            },
+            "attempts": [],
+        }
+        hist = [{"request_id": "c1-001"}]
+        # 1 evento deduplicado na máquina de estados (replicado nas 3 réplicas) + 1 fast-path só no líder => total 2 (não 4)
+        # 1 fencing rejeitado na máquina de estados (nas 3 réplicas) + 1 fast-path no líder => total 2 (não 4)
+        replicas = {
+            "store1": {
+                "store_id": "store1", "role": "LEADER", "term": 2, "commit_index": 3, "last_applied": 3,
+                "counter": 1, "history": hist,
+                "dedup_hits": 2, "edge_dedup_hits": 1, "applied_dedup_hits": 1,
+                "fencing_rejections": 2, "edge_fencing_rejections": 1, "applied_fencing_rejections": 1,
+            },
+            "store2": {
+                "store_id": "store2", "role": "FOLLOWER", "term": 2, "commit_index": 3, "last_applied": 3,
+                "counter": 1, "history": hist,
+                "dedup_hits": 1, "edge_dedup_hits": 0, "applied_dedup_hits": 1,
+                "fencing_rejections": 1, "edge_fencing_rejections": 0, "applied_fencing_rejections": 1,
+            },
+            "store3": {
+                "store_id": "store3", "role": "FOLLOWER", "term": 2, "commit_index": 3, "last_applied": 3,
+                "counter": 1, "history": hist,
+                "dedup_hits": 1, "edge_dedup_hits": 0, "applied_dedup_hits": 1,
+                "fencing_rejections": 1, "edge_fencing_rejections": 0, "applied_fencing_rejections": 1,
+            },
+        }
+        rep = verify_from_snapshots(obs, audit, replicas, total_cluster_replicas=3)
+        self.assertTrue(rep["passed"])
+        self.assertEqual(rep["store_metrics"]["dedup_hits"], 2)
+        self.assertEqual(rep["store_metrics"]["fencing_rejections"], 2)
+
     def test_load_persisted_state_repairs_corrupt_wal_tail(self):
         from store import append_jsonl
 

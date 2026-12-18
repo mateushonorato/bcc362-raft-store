@@ -82,6 +82,8 @@ def load_grouped(csv_path: Path) -> dict[str, dict]:
             "conflicts": avg("log_conflicts_resolved"),
             "applied_once": avg("applied_once"),
             "applied_multiple": avg("applied_multiple"),
+            "not_applied": avg("not_applied"),
+            "unknown": avg("unknown"),
             "lost": avg("lost_confirmed_count"),
             "overlaps": avg("overlap_events"),
             "converged_pct": 100.0 * sum(1 for r in rows if r["replicas_converged"] == "True") / len(rows),
@@ -219,19 +221,23 @@ def plot_retries_dedup(data: dict):
 
 
 def plot_verifier(data: dict):
-    """Plota a classificação oficial do verificador comparando aplicados 1x, duplicatas e perdas."""
+    """Plota as 4 classes oficiais do verificador (Seção 8) e perdas confirmadas."""
     keys = [k for k in LABELS if k in data]
     x = np.arange(len(keys))
-    w = 0.26
+    w = 0.16
     once = [data[k]["applied_once"] for k in keys]
     totals = [data[k]["num_requests"] for k in keys]
     mult = [data[k]["applied_multiple"] for k in keys]
+    not_app = [data[k]["not_applied"] for k in keys]
+    unk = [data[k]["unknown"] for k in keys]
     lost = [data[k]["lost"] for k in keys]
 
-    fig, ax = plt.subplots(figsize=(12.6, 4.9))
-    b1 = ax.bar(x - w, once, w, label="Aplicado 1x (Correto)", color="#2f855a", edgecolor="#1c4532")
-    b2 = ax.bar(x, mult, w, label="Aplicado > 1x (Duplicata)", color="#e53e3e", edgecolor="#742a2a")
-    b3 = ax.bar(x + w, lost, w, label="Confirmados Perdidos", color="#718096", edgecolor="#2d3748")
+    fig, ax = plt.subplots(figsize=(12.6, 5.0))
+    b1 = ax.bar(x - 2 * w, once, w, label="Aplicado 1x (Correto)", color="#2f855a", edgecolor="#1c4532")
+    ax.bar(x - w, mult, w, label="Aplicado > 1x (Duplicata)", color="#e53e3e", edgecolor="#742a2a")
+    ax.bar(x, not_app, w, label="Não Aplicado", color="#dd6b20", edgecolor="#7b341e")
+    ax.bar(x + w, unk, w, label="Desconhecido", color="#d69e2e", edgecolor="#744210")
+    ax.bar(x + 2 * w, lost, w, label="Perdas Confirmadas", color="#718096", edgecolor="#2d3748")
 
     for b, tot in zip(b1, totals):
         h = b.get_height()
@@ -248,12 +254,21 @@ def plot_verifier(data: dict):
             color="#1c4532",
         )
 
-    ax.set_title("Azure Multi-AZ — Classificação Oficial do Verificador (0 Duplicatas, 0 Perdas, 100% Convergência)")
-    ax.set_ylabel("Número de Pedidos")
+    ax.set_title("Azure Multi-AZ — Classificação Oficial do Verificador (4 Classes: 0 Duplicatas, 0 Perdas, 100% Convergência)")
+    ax.set_ylabel("Número de Pedidos (média por execução)")
     ax.set_xticks(x)
     ax.set_xticklabels([LABELS[k] for k in keys])
-    ax.set_ylim(0, max(totals + once + [50]) * 1.35)
-    ax.legend(loc="upper center", ncol=3, framealpha=0.95)
+    ax.set_ylim(0, max(totals + once + [50]) * 1.38)
+    ax.legend(loc="upper center", ncol=5, fontsize=8.4, framealpha=0.95)
+    fig.text(
+        0.5,
+        0.005,
+        "Obs.: micro-cenários dedicados (Leitura: 8/8 aplicadas 1x; Fencing F1: 4/4 legítimas + 1 rejeitada 409 como Não Aplicado) constam na tabela consolidada.",
+        ha="center",
+        fontsize=8.0,
+        color="#4a5568",
+        style="italic",
+    )
     plt.savefig(CHARTS_DIR / "04_classificacao_verificador.png")
     plt.close()
 

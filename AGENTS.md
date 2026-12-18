@@ -17,7 +17,7 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
   - `dashboard/` — Interface Web FastAPI/WebSocket em tempo real (`dashboard/server.py`, `dashboard/static/index.html`).
   - `azure/cluster.sh` — Gerenciamento da stack Multi-AZ na Azure (`start`, `deploy`, `verify`, `status`, `stop`, `destroy`).
 - **Testes e Documentação:**
-  - `tests/test_raft.py` e `tests/test_sync_client_observer.py` — Suíte `unittest` sem dependência de Docker.
+  - `tests/test_raft.py`, `tests/test_sync_client_observer.py` e `tests/test_dashboard_metrics.py` — Suíte `unittest` sem dependência de Docker.
   - [GLOSSARY.md](GLOSSARY.md) — Definições canônicas dos termos de domínio do TP3.
   - [docs/adr/](docs/adr/) — Registros de decisão arquitetural (ADRs).
   - [SLIDES_OUTLINE.md](SLIDES_OUTLINE.md) — Roteiro dos 16 slides e demonstração ao vivo de 8 minutos.

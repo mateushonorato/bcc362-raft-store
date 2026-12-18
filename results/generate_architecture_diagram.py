@@ -202,7 +202,7 @@ def main() -> None:
         2.70,
         3.35,
         title="Clientes",
-        subtitle="client.py (5 ou 10 instâncias)",
+        subtitle="client.py (5 instâncias)",
         lines=[
             "• 10–50 reqs concorrentes",
             "• ID estável: <client>-<seq>",

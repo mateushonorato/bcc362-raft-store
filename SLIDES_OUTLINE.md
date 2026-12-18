@@ -35,16 +35,15 @@
 
 ## Roteiro da Demonstração ao Vivo (8 Minutos)
 
-1. **Minuto 0–2 — Operação Normal & Dashboard:**
-   - Abrir o Dashboard web (`:8080`, Docker Compose local ou Azure Multi-AZ via `azure/cluster.sh`) mostrando a árvore Naimi–Tréhel + os 3 nós Raft (`store1`, `store2`, `store3`), com 1 `LEADER` e 2 `FOLLOWERS`.
-   - Selecionar **📊 Carga Normal (1–5s)** e clicar em **▶️ Iniciar Teste** no Dashboard (ou rodar 25 requisições pelos nós Sync) e observar `R.counter` subindo com `overlap=0` e `Convergido`.
-   - Clicar em **✅ Auditar 4 Classes** mostrando `Aplicado 1x`, `Duplicado = 0`, `Perdas = 0`, além de `p50/p95` e relatórios enviados ao Observer.
-2. **Minuto 2–4 — F2 Momento 1 (Seguidor vs. Líder):**
-   - Derrubar um seguidor (`Derrubar storeX`), disparar passos manuais no Sync (`⚡ Nó 2`, `⚡ Nó 4`) provando **0 ms de indisponibilidade**, depois clicar em `🔄 Reintegrar storeX` e observar o catch-up automático.
-   - Clicar em **👑 Derrubar Líder** e observar a eleição em `< 1 s` para um novo termo e novo líder entre réplicas/zonas em tempo real.
-3. **Minuto 4–6 — F2 Momento 2b (Queda Pós-Commit / Pré-ACK) & M3a (Conflito de Log):**
-   - Selecionar `M2b: Crash pós-commit / pré-ACK (Dedup)`, clicar em **🪝 Armar no Líder** e disparar um pedido (`⚡ Nó 1`). Mostrar a queda, eleição, reenvio do cliente e aumento de **Dedup Hits** com `R` mantendo integridade. Reintegrar o nó caído.
-   - No terminal, exibir [f2_m3_replication_conflict.log](results/logs_azure/f2_m3_replication_conflict.log) destacando `[TRUNCATE   ] ... Resolvido conflito...` e os resultados em [metrics_tp3_azure.csv](results/metrics_tp3_azure.csv) (`log_conflicts_resolved=1` em todas as 3 repetições da Azure).
-4. **Minuto 6–8 — Fencing F1 & Verificador Final:**
-   - Clicar em **🛡️ Testar Fencing (F1)** mostrando o log `STALE_FENCING_TOKEN` (HTTP 409) e que `R.counter` não foi alterado.
-   - Rodar `✅ Auditar 4 Classes` finalizando com **100% de integridade e convergência** entre todas as réplicas.
+1. **Minuto 0–2 — Cena 1: Normal (TP2+TP3) & Dashboard:**
+   - Abrir o Dashboard web (`:8080`, Azure Multi-AZ via `azure/cluster.sh` ou Docker Compose local) no modo **🎬 Demo 4 Cenas**, exibindo o **Palco Arquitetural Vivo** (Sync Naimi–Tréhel `N1–N5` → Ponte Sync→Store → Triângulo Multi-AZ Raft `store1..3`) e o **Raio-X do WAL**.
+   - Clicar diretamente nos nós **`N2`** e **`N4`** do anel Sync (`+1 escrita`) e executar **📊 Carga Normal** (**▶️ Iniciar**), observando `R.counter` avançar com `overlap=0`, `Convergido` e commits alinhados nas 3 réplicas.
+2. **Minuto 2–4 — Cena 2: Quedas M1 & Muro CP:**
+   - Clicar em **👑 Derrubar Líder** e observar a eleição automática em `< 1 s` para um novo termo e escrita confirmada com quórum `2/3` (**✍️ +1 Escrita**).
+   - Clicar em **💀 Derrubar 2ª Réplica (Forçar 1/3 CP)** e disparar **✍️ +1 Escrita (Testar Muro CP)**: mostrar a ponte em **🔒 MURO CP (1/3)** devolvendo `UNKNOWN` enquanto o Sync entra e libera o token sem deadlock. Clicar em **🔄 Restaurar Quórum** e acompanhar o catch-up automático no WAL.
+3. **Minuto 4–6 — Cena 3: Hooks M2b (Dedup) & M3a (Conflito):**
+   - Clicar em **⚡ Rodar M2b (Dedup)**: mostrar queda pós-commit/pré-ACK, troca de termo e aumento de **Dedup Hits** (`♻️ DEDUP`) sem duplicar `R`; restaurar a réplica caída.
+   - Clicar em **⚡ Rodar M3a (Conflito)**, clicar em **`N3`** no anel Sync para confirmar escrita no novo termo e clicar em **🔄 Restaurar Todas**, exibindo `TRUNCATE_CONFLICT` (`Confl.: 1`) ao vivo no Raio-X do WAL (e complementar com [f2_m3_replication_conflict.log](results/logs_azure/f2_m3_replication_conflict.log) e [metrics_tp3_azure.csv](results/metrics_tp3_azure.csv)).
+4. **Minuto 6–8 — Cena 4: Fencing F1 & Auditoria Final:**
+   - Clicar em **🛡️ Testar Fencing (F1 · 409)** mostrando a ponte em **🛡️ ESCUDO 409** (`STALE_FENCING_TOKEN`) com `R.counter` preservado.
+   - Clicar em **✅ Auditar 4 Classes** finalizando com `0` duplicatas, `0` perdas confirmadas, `0` violações de mutex e `100%` de convergência (mantendo as 4 sessões gravadas no **Replay Player** como backup offline/passo a passo).

@@ -201,12 +201,27 @@ def verify_from_snapshots(
     client_dedup_hits = sum(
         1 for v in final_by_request.values() if v.get("deduplicated")
     )
-    store_dedup_hits = sum(
-        int(st.get("dedup_hits", 0)) for st in replica_states.values()
-    )
-    fencing_rejections = sum(
-        int(st.get("fencing_rejections", 0)) for st in replica_states.values()
-    )
+    edge_dedup_sum = 0
+    applied_dedup_max = 0
+    edge_fencing_sum = 0
+    applied_fencing_max = 0
+    for st in replica_states.values():
+        if "edge_dedup_hits" in st or "applied_dedup_hits" in st:
+            edge_dedup_sum += int(st.get("edge_dedup_hits", 0))
+            applied_dedup_max = max(applied_dedup_max, int(st.get("applied_dedup_hits", 0)))
+        else:
+            edge_dedup_sum += int(st.get("dedup_hits", 0))
+
+        if "edge_fencing_rejections" in st or "applied_fencing_rejections" in st:
+            edge_fencing_sum += int(st.get("edge_fencing_rejections", 0))
+            applied_fencing_max = max(
+                applied_fencing_max, int(st.get("applied_fencing_rejections", 0))
+            )
+        else:
+            edge_fencing_sum += int(st.get("fencing_rejections", 0))
+
+    store_dedup_hits = edge_dedup_sum + applied_dedup_max
+    fencing_rejections = edge_fencing_sum + applied_fencing_max
     log_conflicts_detected = sum(
         int(st.get("log_conflicts_detected", 0)) for st in replica_states.values()
     )
