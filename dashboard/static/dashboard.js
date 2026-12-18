@@ -441,10 +441,6 @@ function toggleWalOrder() {
             : 'Ordem crescente (#1 → #N) — clique para inverter';
         btn.classList.toggle('is-desc', isDesc);
     }
-    const endBtn = document.getElementById('btn-wal-end');
-    if (endBtn) {
-        endBtn.textContent = TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤';
-    }
     patchWalXrayTracks(getStoreMetaSummary());
 }
 
@@ -677,7 +673,8 @@ function renderWalXrayPanelHTML() {
                         <button class="hist-limit-btn ${TP3State.walLimit === 0 ? 'active' : ''}" data-wal-limit="0" onclick="setWalLimit(0)" id="wal-limit-all-btn">Todas</button>
                     </div>
                     <button class="tp3-btn-order ${TP3State.walOrder === 'desc' ? 'is-desc' : ''}" id="wal-order-btn" onclick="toggleWalOrder()" title="${TP3State.walOrder === 'desc' ? 'Ordem decrescente (#N → #1) — clique para inverter' : 'Ordem crescente (#1 → #N) — clique para inverter'}">${TP3State.walOrder === 'asc' ? '⇅ Crescente' : '⇅ Decrescente'}</button>
-                    <button class="tp3-btn-jump" id="btn-wal-end" style="display:none;" onclick="scrollWalToEnd()">${TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤'}</button>
+                    <button class="tp3-btn-jump" id="btn-wal-start" style="display:none;" onclick="scrollWalToEdge('start')" title="Ir para o início da trilha WAL">⇤ Ir ao início</button>
+                    <button class="tp3-btn-jump" id="btn-wal-end" style="display:none;" onclick="scrollWalToEdge('end')" title="Ir para o final da trilha WAL">Ir ao final ⇥</button>
                 </div>
             </div>
             ${renderKpiStripHTML()}
@@ -1168,7 +1165,8 @@ function updateWalFadeStates() {
     const scrollers = Array.from(document.querySelectorAll('.wal-slots-scroll'));
     if (scrollers.length === 0) return;
 
-    let anyAwayFromLatest = false;
+    let anyLeftHidden = false;
+    let anyRightHidden = false;
     scrollers.forEach((sc) => {
         const vp = sc.closest('.wal-slots-viewport');
         if (!vp) return;
@@ -1176,15 +1174,17 @@ function updateWalFadeStates() {
         const rightHidden = (sc.scrollWidth - sc.clientWidth - sc.scrollLeft) > 8;
         vp.classList.toggle('has-left-fade', leftHidden);
         vp.classList.toggle('has-right-fade', rightHidden);
-        if (TP3State.walOrder === 'desc' ? leftHidden : rightHidden) {
-            anyAwayFromLatest = true;
-        }
+        if (leftHidden) anyLeftHidden = true;
+        if (rightHidden) anyRightHidden = true;
     });
 
+    const btnStart = document.getElementById('btn-wal-start');
+    if (btnStart) {
+        btnStart.style.display = anyLeftHidden ? 'inline-flex' : 'none';
+    }
     const btnEnd = document.getElementById('btn-wal-end');
     if (btnEnd) {
-        btnEnd.textContent = TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤';
-        btnEnd.style.display = anyAwayFromLatest ? 'inline-flex' : 'none';
+        btnEnd.style.display = anyRightHidden ? 'inline-flex' : 'none';
     }
 }
 
@@ -1208,26 +1208,38 @@ function attachWalScrollSync() {
     });
 }
 
-function scrollWalToEnd() {
+function scrollWalToEdge(edge) {
     if (walProgrammaticTimer) {
         clearTimeout(walProgrammaticTimer);
         walProgrammaticTimer = null;
     }
     isSyncingWalScroll = true;
-    TP3State.walPinnedLatest = true;
+    const isStart = edge === 'start';
+    TP3State.walPinnedLatest = isStart
+        ? (TP3State.walOrder === 'desc')
+        : (TP3State.walOrder === 'asc');
     const scrollers = document.querySelectorAll('.wal-slots-scroll');
     let lastTarget = 0;
     scrollers.forEach((sc) => {
         const maxLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
-        const target = TP3State.walOrder === 'desc' ? 0 : maxLeft;
+        const target = isStart ? 0 : maxLeft;
         sc.scrollLeft = target;
         lastTarget = target;
     });
     TP3State.walSavedScrollLeft = lastTarget;
+    updateWalFadeStates();
     requestAnimationFrame(() => {
         updateWalFadeStates();
         isSyncingWalScroll = false;
     });
+}
+
+function scrollWalToStart() {
+    scrollWalToEdge('start');
+}
+
+function scrollWalToEnd() {
+    scrollWalToEdge('end');
 }
 
 let walProgrammaticTimer = null;

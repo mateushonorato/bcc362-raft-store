@@ -124,9 +124,9 @@
 }
 
 .tp3-btn-order {
-    background: #0f172a;
-    border: 1px solid #475569;
-    color: #e2e8f0;
+    background: rgba(139, 92, 246, 0.18);
+    border: 1px solid rgba(167, 139, 250, 0.52);
+    color: #ddd6fe;
     border-radius: 6px;
     padding: 4px 9px;
     font-size: 0.76em;
@@ -136,17 +136,9 @@
     white-space: nowrap;
 }
 .tp3-btn-order:hover {
-    background: #1e293b;
-    border-color: #64748b;
-}
-.tp3-btn-order.is-desc {
-    background: rgba(139, 92, 246, 0.18);
-    border-color: rgba(167, 139, 250, 0.52);
-    color: #ddd6fe;
-}
-.tp3-btn-order.is-desc:hover {
     background: rgba(139, 92, 246, 0.28);
     border-color: rgba(167, 139, 250, 0.72);
+    color: #ede9fe;
 }
 
 .tp3-btn-jump {
@@ -160,6 +152,8 @@
     cursor: pointer;
     transition: all 0.18s;
     white-space: nowrap;
+    align-items: center;
+    gap: 4px;
 }
 .tp3-btn-jump:hover {
     background: rgba(16, 185, 129, 0.26);
