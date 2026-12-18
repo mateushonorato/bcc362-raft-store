@@ -1,5 +1,6 @@
 """Testes unitários das correções transversais de métricas e logs do Dashboard TP3."""
 
+import asyncio
 import importlib.util
 import sys
 import types
@@ -60,6 +61,7 @@ class TestDashboardMetricsAndLogs(unittest.TestCase):
         self.srv._replica_fencing_prev.clear()
         self.srv._cs_begin_mono.clear()
         self.srv._full_wal_cache.clear()
+        self.srv._store_action_last_mono.clear()
         self.srv.cluster_state["store"].update(
             {
                 "replicas": {},
@@ -290,6 +292,44 @@ class TestDashboardMetricsAndLogs(unittest.TestCase):
                     state_calls.clear()
                     self.srv.poll_stores_sync()
                     self.assertEqual(len(state_calls), 0)
+
+    def test_is_quorum_lost_or_cp_distinguishes_timeout_from_quorum_loss(self):
+        """Timeout transitório com 3/3 vivas não deve ser classificado como Muro CP."""
+        self.srv.cluster_state["store"]["replicas"] = {
+            "store1": {"alive": True},
+            "store2": {"alive": True},
+            "store3": {"alive": True},
+        }
+        self.assertFalse(self.srv._is_quorum_lost_or_cp("<urlopen error timed out>"))
+        self.assertTrue(self.srv._is_quorum_lost_or_cp("COMMIT_TIMEOUT_NO_QUORUM"))
+
+        self.srv.cluster_state["store"]["replicas"]["store1"]["alive"] = False
+        self.srv.cluster_state["store"]["replicas"]["store2"]["alive"] = False
+        self.assertTrue(self.srv._is_quorum_lost_or_cp("<urlopen error timed out>"))
+
+    def test_store_crash_and_recover_double_click_returns_429_during_cooldown(self):
+        """Duplo clique rápido em crash/recover retorna 429 durante cooldown de 1,5s."""
+        fake_snap = {"replicas": {"store1": {"alive": True}, "store2": {"alive": False}, "store3": {"alive": True}}}
+        with (
+            mock.patch.object(self.srv, "crash_store_sync", return_value={"status": "crashed", "store_id": "store2", "store": fake_snap}),
+            mock.patch.object(self.srv, "recover_store_sync", return_value={"status": "recovered", "store_id": "store2", "store": fake_snap}),
+        ):
+            r1 = asyncio.run(self.srv.api_crash_store("store2"))
+            self.assertEqual(r1["status"], "crashed")
+
+            # Duplo clique imediato em crash ou recover deve retornar 429
+            r2 = asyncio.run(self.srv.api_crash_store("store2"))
+            self.assertEqual(r2["status_code"], 429)
+
+            r3 = asyncio.run(self.srv.api_recover_store("store2"))
+            self.assertEqual(r3["status_code"], 429)
+
+            # Após encerrar o cooldown, recover funciona e o segundo clique rápido volta a retornar 429
+            self.srv._store_action_last_mono.clear()
+            r4 = asyncio.run(self.srv.api_recover_store("store2"))
+            self.assertEqual(r4["status"], "recovered")
+            r5 = asyncio.run(self.srv.api_recover_store("store2"))
+            self.assertEqual(r5["status_code"], 429)
 
 
 if __name__ == "__main__":

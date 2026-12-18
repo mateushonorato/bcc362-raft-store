@@ -148,7 +148,9 @@ let replaySessionEndSec = 0;
 
 let workloadStopInFlight = false;
 let crashLeaderInFlight = false;
+let recoverAllInFlight = false;
 const storeActionInFlight = new Set();
+const storeActionCooldownUntil = new Map();
 let singleWriteCursor = 0;
 let singleWriteInFlight = false;
 let singleWriteTargetNode = null;
@@ -165,6 +167,7 @@ let queuedRender = false;
 let renderId = 0;
 let toastTimer = null;
 let isSyncingWalScroll = false;
+let walScrollRestored = true;
 let fullWalFetchInFlight = false;
 let fullWalPendingRetry = false;
 let fullWalRetryTimer = null;
@@ -939,7 +942,8 @@ function patchAll() {
     });
 
     document.querySelectorAll('[data-bind="btn-recover-smart"]').forEach((btn) => {
-        btn.disabled = isReplayMode || aliveCount >= totalCount;
+        btn.disabled = isReplayMode || recoverAllInFlight || aliveCount >= totalCount;
+        btn.textContent = recoverAllInFlight ? '⏳ Restaurando...' : '🔄 Restaurar Todas';
         // Quando em 1/3 (sem quórum), o CTA fica na Ponte Muro CP para não duplicar botões Restaurar
         btn.style.display = (!hasQuorum || aliveCount >= totalCount) ? 'none' : 'inline-flex';
     });
@@ -1266,7 +1270,7 @@ function patchRaftTriangleSvgAndCards(meta) {
             const isAlive = Boolean(r.alive);
             const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
             const roleCls = `role-${role.toLowerCase()}`;
-            const isPending = storeActionInFlight.has(sid);
+            const isPending = storeActionInFlight.has(sid) || (recoverAllInFlight && !isAlive);
             const logPreview = (r.recent_log || []).slice(-6).map((e) => {
                 const uncommitted = Number(e.index) > Number(r.commit_index || 0);
                 const noop = e.type === 'NOOP';
@@ -1275,7 +1279,7 @@ function patchRaftTriangleSvgAndCards(meta) {
             const hooks = (r.active_hooks || []).length > 0 ? `<div style="color:#fcd34d; font-size:0.9em;">🪝 ${escapeHtml(r.active_hooks.join(', '))}</div>` : '';
             const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
             const btnLbl = isPending ? '⏳...' : (isAlive ? '💀 Derrubar' : '🔄 Reintegrar');
-            const disabledAttr = (isReplayMode || isPending) ? 'disabled' : '';
+            const disabledAttr = (isReplayMode || isStoreActionBlocked(sid)) ? 'disabled' : '';
 
             return `
                 <div class="raft-vertex-card ${roleCls}">
@@ -1297,6 +1301,24 @@ function patchRaftTriangleSvgAndCards(meta) {
 // ============================================================================
 // RAIO-X DO WAL COMPLETO + SCROLL SINCRONIZADO + FADE/BLUR NAS BORDAS
 // ============================================================================
+function isStoreActionBlocked(sid) {
+    return storeActionInFlight.has(sid)
+        || recoverAllInFlight
+        || (storeActionCooldownUntil.get(sid) || 0) > Date.now();
+}
+
+function setStoreCooldown(sid, ms = 1200) {
+    if (!sid) return;
+    storeActionCooldownUntil.set(sid, Date.now() + ms);
+    setTimeout(() => patchAll(), ms + 50);
+}
+
+function getWidestWalScroller() {
+    const scrollers = Array.from(document.querySelectorAll('.wal-slots-scroll'));
+    if (scrollers.length === 0) return null;
+    return scrollers.reduce((best, cur) => (cur.scrollWidth > best.scrollWidth ? cur : best), scrollers[0]);
+}
+
 function isWalScrollAtLatest(sc) {
     if (TP3State.walOrder === 'desc') return sc.scrollLeft <= 28;
     return (sc.scrollWidth - sc.clientWidth - sc.scrollLeft) <= 28;
@@ -1487,11 +1509,13 @@ function patchWalXrayTracks(meta) {
         return;
     }
 
-    // Preserva scroll atual antes de atualizar o DOM
-    const firstScrollBefore = document.querySelector('.wal-slots-scroll');
-    if (firstScrollBefore) {
-        TP3State.walPinnedLatest = isWalScrollAtLatest(firstScrollBefore);
-        TP3State.walSavedScrollLeft = firstScrollBefore.scrollLeft;
+    // Preserva scroll atual apenas se a restauração anterior já concluiu (evita ler scrollLeft=0 de DOM recém-recriado)
+    if (walScrollRestored) {
+        const widestBefore = getWidestWalScroller();
+        if (widestBefore) {
+            TP3State.walPinnedLatest = isWalScrollAtLatest(widestBefore);
+            TP3State.walSavedScrollLeft = widestBefore.scrollLeft;
+        }
     }
     TP3State.lastWalFingerprint = fingerprint;
 
@@ -1509,12 +1533,12 @@ function patchWalXrayTracks(meta) {
         const isAlive = Boolean(r.alive);
         const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
         const commitIdx = Number(r.commit_index || 0);
-        const isPending = storeActionInFlight.has(sid);
+        const isPending = storeActionInFlight.has(sid) || (recoverAllInFlight && !isAlive);
         const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
         const btnLbl = isPending
             ? (isAlive ? `⏳ Derrubando ${sid}...` : `⏳ Reintegrando ${sid}...`)
             : (isAlive ? `💀 Derrubar ${sid}` : `🔄 Reintegrar ${sid}`);
-        const disabledAttr = (isReplayMode || isPending) ? 'disabled' : '';
+        const disabledAttr = (isReplayMode || isStoreActionBlocked(sid)) ? 'disabled' : '';
         const hooks = (r.active_hooks || []).length > 0 ? `🪝 Hook armado: ${r.active_hooks.join(', ')}` : '';
         const eMap = byStoreMap[sid] || {};
 
@@ -1603,18 +1627,24 @@ function patchWalXrayTracks(meta) {
     containers.forEach((c) => { c.innerHTML = tracksHTML; });
 
     attachWalScrollSync();
-    requestAnimationFrame(() => {
-        isSyncingWalScroll = true;
+    walScrollRestored = false;
+    isSyncingWalScroll = true;
+    const applyScrollPosition = () => {
         document.querySelectorAll('.wal-slots-scroll').forEach((sc) => {
+            const maxLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
             if (TP3State.walPinnedLatest || TP3State.walSavedScrollLeft === null) {
-                sc.scrollLeft = TP3State.walOrder === 'desc'
-                    ? 0
-                    : Math.max(0, sc.scrollWidth - sc.clientWidth);
+                sc.scrollLeft = TP3State.walOrder === 'desc' ? 0 : maxLeft;
             } else {
-                sc.scrollLeft = TP3State.walSavedScrollLeft;
+                sc.scrollLeft = Math.min(maxLeft, Math.max(0, TP3State.walSavedScrollLeft));
             }
         });
         updateWalFadeStates();
+    };
+    applyScrollPosition();
+    requestAnimationFrame(() => {
+        isSyncingWalScroll = true;
+        applyScrollPosition();
+        walScrollRestored = true;
         isSyncingWalScroll = false;
     });
 }
@@ -2199,15 +2229,29 @@ function handleIncomingEvent(data) {
             );
             maybeRefreshFullHistory(false);
         } else if (data.outcome === 'UNKNOWN') {
-            TP3State.bridge.cpBlockedCount += 1;
-            pushLogItem(
-                `[${data.node_id || 'node1'}] 🔒 Muro CP → UNKNOWN (${data.request_id || ''} · ${data.reason || 'NO_QUORUM'})`,
-                data.ts || new Date(),
-                null,
-                ['fault'],
-                data.node_id || 'node1'
-            );
-            setTp3Feedback(`🔒 Muro CP ativo: ${data.node_id || 'node'} recebeu UNKNOWN (sem quórum Raft) e liberou o token Sync.`, false, true);
+            const reasonStr = data.reason || 'NO_QUORUM';
+            const isCp = data.cp_blocked === true
+                || (data.cp_blocked === undefined && (!getStoreMetaSummary().hasQuorum || String(reasonStr).toUpperCase().includes('NO_QUORUM')));
+            if (isCp) {
+                TP3State.bridge.cpBlockedCount += 1;
+                pushLogItem(
+                    `[${data.node_id || 'node1'}] 🔒 Muro CP → UNKNOWN (${data.request_id || ''} · ${reasonStr})`,
+                    data.ts || new Date(),
+                    null,
+                    ['fault'],
+                    data.node_id || 'node1'
+                );
+                setTp3Feedback(`🔒 Muro CP ativo: ${data.node_id || 'node'} recebeu UNKNOWN (sem quórum Raft) e liberou o token Sync.`, false, true);
+            } else {
+                pushLogItem(
+                    `[${data.node_id || 'node1'}] ⚠️ UNKNOWN (${data.request_id || ''} · ${reasonStr})`,
+                    data.ts || new Date(),
+                    null,
+                    ['fault'],
+                    data.node_id || 'node1'
+                );
+                setTp3Feedback(`⚠️ ${data.node_id || 'node'} recebeu UNKNOWN (${reasonStr}) e liberou o token Sync.`, false, true);
+            }
         } else if (data.outcome === 'STALE_FENCING_TOKEN') {
             TP3State.bridge.fencingBlockedCount += 1;
         }
@@ -2406,9 +2450,10 @@ async function triggerSingleWrite(targetNodeId = null) {
 }
 
 async function crashLeader() {
-    if (crashLeaderInFlight || isReplayMode) return;
+    if (crashLeaderInFlight || recoverAllInFlight || isReplayMode) return;
     const prevLeader = TP3State.store.leader_id;
     crashLeaderInFlight = true;
+    if (prevLeader) storeActionInFlight.add(prevLeader);
     patchAll();
     setTp3Feedback(`⏳ Derrubando líder ${prevLeader || 'atual'}...`);
     try {
@@ -2427,6 +2472,10 @@ async function crashLeader() {
     } finally {
         setTimeout(() => {
             crashLeaderInFlight = false;
+            if (prevLeader) {
+                storeActionInFlight.delete(prevLeader);
+                setStoreCooldown(prevLeader, 300);
+            }
             patchAll();
         }, 1500);
     }
@@ -2442,7 +2491,9 @@ async function forceQuorumLoss() {
 }
 
 async function recoverAllStores() {
-    if (isReplayMode) return;
+    if (recoverAllInFlight || isReplayMode) return;
+    recoverAllInFlight = true;
+    patchAll();
     setTp3Feedback('🔄 Restaurando réplicas caídas e aguardando catch-up do WAL...');
     try {
         const resp = await fetch('/api/store/recover-all', { method: 'POST' });
@@ -2458,11 +2509,14 @@ async function recoverAllStores() {
         fetchFullWal(true);
     } catch (e) {
         setTp3Feedback(`Erro ao restaurar réplicas: ${e.message || e}`, true);
+    } finally {
+        recoverAllInFlight = false;
+        patchAll();
     }
 }
 
 async function toggleStoreCrashRecover(storeId) {
-    if (storeActionInFlight.has(storeId) || isReplayMode) return;
+    if (isStoreActionBlocked(storeId) || isReplayMode) return;
     storeActionInFlight.add(storeId);
     patchAll();
     const rep = (TP3State.store.replicas || {})[storeId];
@@ -2488,6 +2542,7 @@ async function toggleStoreCrashRecover(storeId) {
         setTp3Feedback(`Erro em ${storeId}: ${e.message || e}`, true);
     } finally {
         storeActionInFlight.delete(storeId);
+        setStoreCooldown(storeId, 1200);
         patchAll();
     }
 }
@@ -2769,8 +2824,17 @@ function processEventState(ev) {
             const leaderSid = ev.store_leader || TP3State.store.leader_id || 'store';
             pushLogItem(`[${leaderSid}] ✅ COMMIT R=${ev.r_value} (T${ev.term}/idx ${ev.log_index} · ${ev.node_id || 'node1'} · f=${ev.fencing_token})`, ev._ts || ev.ts, null, ['raft'], leaderSid);
         } else if (ev.outcome === 'UNKNOWN') {
-            TP3State.bridge.cpBlockedCount += 1;
-            pushLogItem(`[${ev.node_id || 'node1'}] 🔒 Muro CP → UNKNOWN (${ev.request_id || ''})`, ev._ts || ev.ts, null, ['fault'], ev.node_id || 'node1');
+            const reasonStr = ev.reason || 'NO_QUORUM';
+            const isCp = ev.cp_blocked === true
+                || (ev.cp_blocked === undefined && (!getStoreMetaSummary().hasQuorum || String(reasonStr).toUpperCase().includes('NO_QUORUM')));
+            if (isCp) {
+                TP3State.bridge.cpBlockedCount += 1;
+                pushLogItem(`[${ev.node_id || 'node1'}] 🔒 Muro CP → UNKNOWN (${ev.request_id || ''})`, ev._ts || ev.ts, null, ['fault'], ev.node_id || 'node1');
+            } else {
+                pushLogItem(`[${ev.node_id || 'node1'}] ⚠️ UNKNOWN (${ev.request_id || ''} · ${reasonStr})`, ev._ts || ev.ts, null, ['fault'], ev.node_id || 'node1');
+            }
+        } else if (ev.outcome === 'STALE_FENCING_TOKEN') {
+            TP3State.bridge.fencingBlockedCount += 1;
         }
     }
 }

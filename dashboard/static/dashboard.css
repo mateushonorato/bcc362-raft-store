@@ -714,6 +714,7 @@
     align-items: stretch;
     gap: 6px;
     min-width: max-content;
+    padding-right: 12px;
 }
 
 .wal-slot {

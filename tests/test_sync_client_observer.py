@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 import client as client_mod
 import node as node_mod
@@ -188,6 +189,77 @@ class TestNodeStoreSeam(unittest.TestCase):
         _, stats = _http_json("GET", f"{self.obs_url}/stats")
         self.assertEqual(stats["active_now"], [])
         self.assertEqual(stats["total_completed"], 1)
+
+    def test_notify_observer_caps_retries_and_does_not_block_long(self):
+        orig_retries = node_mod.OBSERVER_NOTIFY_RETRIES
+        orig_timeout = node_mod.OBSERVER_NOTIFY_TIMEOUT
+        orig_backoff = node_mod.OBSERVER_NOTIFY_BACKOFF
+        try:
+            self.assertLessEqual(orig_retries, 3)
+            node_mod.OBSERVER_NOTIFY_TIMEOUT = 0.05
+            node_mod.OBSERVER_NOTIFY_BACKOFF = 0.01
+            node_mod.OBSERVER_URL = "http://127.0.0.1:9"
+            with mock.patch.object(node_mod.urllib.request, "urlopen", side_effect=OSError("conn refused")) as m_open:
+                t0 = time.monotonic()
+                self.sync_node.notify_observer("END", "req-obs-fail")
+                elapsed = time.monotonic() - t0
+            self.assertEqual(m_open.call_count, node_mod.OBSERVER_NOTIFY_RETRIES)
+            self.assertLess(elapsed, 0.5)
+        finally:
+            node_mod.OBSERVER_NOTIFY_RETRIES = orig_retries
+            node_mod.OBSERVER_NOTIFY_TIMEOUT = orig_timeout
+            node_mod.OBSERVER_NOTIFY_BACKOFF = orig_backoff
+
+    def test_handle_client_write_local_dedup_short_circuits_and_override_bypasses(self):
+        node_mod.STORE_WRITE_TIMEOUT = 0.25
+        store_calls: list[dict] = []
+        state = {"force_503": True}
+
+        def store_resp(_path, data):
+            store_calls.append(data)
+            if state["force_503"]:
+                return 503, {"status": "UNKNOWN", "reason": "CRASHED_BEFORE_ACK"}
+            return 200, {
+                "status": "COMMITTED",
+                "served_by": "store1",
+                "term": 2,
+                "log_index": len(store_calls),
+                "r_value": len(store_calls),
+                "deduplicated": False,
+                "replicas_acked": 2,
+                "cluster_size": 3,
+            }
+
+        s_url = self._make_store_stub(store_resp)
+        node_mod.STORE_URLS = [s_url]
+        node_mod.STORE_PREFERRED_URL = s_url
+        self.sync_node.store_leader_hint = s_url
+
+        # 1a tentativa falha no Store -> NÃO popula recent_committed, logo retry alcança o Store
+        code_fail, _ = self.sync_node.handle_client_write("R", "req-m2b", client_id="c1")
+        self.assertEqual(code_fail, 504)
+        self.assertNotIn("req-m2b", self.sync_node.recent_committed)
+
+        state["force_503"] = False
+        calls_before_ok = len(store_calls)
+        code1, resp1 = self.sync_node.handle_client_write("R", "req-m2b", client_id="c1")
+        self.assertEqual(code1, 200)
+        self.assertEqual(resp1["status"], "COMMITTED")
+        self.assertEqual(len(store_calls), calls_before_ok + 1)
+
+        # Retry do mesmo request_id após commit conhecido deve responder via dedup local sem ir ao Store
+        code2, resp2 = self.sync_node.handle_client_write("R", "req-m2b", client_id="c1")
+        self.assertEqual(code2, 200)
+        self.assertTrue(resp2["deduplicated"])
+        self.assertTrue(resp2["local_dedup"])
+        self.assertEqual(len(store_calls), calls_before_ok + 1)
+
+        # Teste com override_fencing_token ignora cache local e vai até o Store
+        code3, _ = self.sync_node.handle_client_write(
+            "R", "req-m2b", client_id="fencing-test", override_fencing_token=1
+        )
+        self.assertEqual(code3, 200)
+        self.assertEqual(len(store_calls), calls_before_ok + 2)
 
 
 class TestClientAndObserverSeam(unittest.TestCase):

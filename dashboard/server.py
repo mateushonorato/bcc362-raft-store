@@ -928,6 +928,17 @@ def _send_observer_audit_sync(record: dict) -> None:
         pass
 
 
+def _is_quorum_lost_or_cp(reason: str) -> bool:
+    """Identifica se um UNKNOWN decorre de perda de quórum real (Muro CP) e não de timeout transitório."""
+    replicas = cluster_state["store"].get("replicas", {})
+    if replicas:
+        alive = sum(1 for r in replicas.values() if r.get("alive"))
+        majority = (len(replicas) // 2) + 1
+        if alive < majority:
+            return True
+    return "NO_QUORUM" in str(reason or "").upper()
+
+
 async def run_node_workload(node_id: str, client_id: str, num_requests: int, min_sleep: float, max_sleep: float, gen: int | None = None):
     target_url = resolve_node_url(node_id)
     for seq in range(1, num_requests + 1):
@@ -949,7 +960,7 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
             outcome = "UNKNOWN"
             http_code = 0
             try:
-                resp = await asyncio.to_thread(_send_sync_request, f"{target_url}/client/request", body, 6.0)
+                resp = await asyncio.to_thread(_send_sync_request, f"{target_url}/client/request", body, 8.0)
                 if not workload_status["running"] or (gen is not None and workload_generation != gen):
                     return
                 http_code = int(resp.get("_http_code") or (200 if resp.get("status") == "COMMITTED" else 0))
@@ -1093,8 +1104,14 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                 },
             )
             workload_status["unknown"] += 1
+            cp_blocked = _is_quorum_lost_or_cp(last_reason)
+            unknown_msg = (
+                f"[{node_id}] 🔒 Muro CP → UNKNOWN ({req_id} · {last_reason})"
+                if cp_blocked
+                else f"[{node_id}] ⚠️ UNKNOWN ({req_id} · {last_reason})"
+            )
             append_dashboard_log(
-                f"[{node_id}] 🔒 Muro CP → UNKNOWN ({req_id} · {last_reason})",
+                unknown_msg,
                 sender=node_id,
                 kw_hint="STORE",
                 categories=["fault"],
@@ -1105,6 +1122,7 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                     "node_id": node_id,
                     "request_id": req_id,
                     "outcome": "UNKNOWN",
+                    "cp_blocked": cp_blocked,
                     "store_leader": cluster_state["store"].get("leader_id"),
                     "reason": last_reason,
                     "latency_ms": round(total_ms, 2),
@@ -1281,12 +1299,48 @@ def recover_store_sync(store_id: str) -> dict:
 
 _crash_leader_lock = asyncio.Lock()
 _last_leader_crash_mono: float = 0.0
+_store_action_locks: dict[str, asyncio.Lock] = {}
+_store_action_last_mono: dict[str, float] = {}
+_recover_all_lock = asyncio.Lock()
+STORE_ACTION_COOLDOWN_S = 1.5
+
+
+def _get_store_action_lock(store_id: str) -> asyncio.Lock:
+    lock = _store_action_locks.get(store_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _store_action_locks[store_id] = lock
+    return lock
+
+
+async def _run_guarded_store_action(store_id: str, fn):
+    """Serializa ações crash/recover por réplica e impõe cooldown contra duplo clique."""
+    lock = _get_store_action_lock(store_id)
+    if lock.locked() or _recover_all_lock.locked():
+        return None, JSONResponse(
+            status_code=429,
+            content={"error": f"Ação em {store_id} já em andamento; aguarde estabilizar."},
+        )
+    async with lock:
+        if (time.monotonic() - _store_action_last_mono.get(store_id, 0.0)) < STORE_ACTION_COOLDOWN_S:
+            return None, JSONResponse(
+                status_code=429,
+                content={"error": f"Aguarde estabilizar {store_id} antes de clicar novamente."},
+            )
+        _store_action_last_mono[store_id] = time.monotonic()
+        try:
+            res = await _run_control(fn, store_id)
+            return res, None
+        finally:
+            _store_action_last_mono[store_id] = time.monotonic()
 
 
 @app.post("/api/store/crash/{store_id}")
 async def api_crash_store(store_id: str):
     try:
-        res = await _run_control(crash_store_sync, store_id)
+        res, err_resp = await _run_guarded_store_action(store_id, crash_store_sync)
+        if err_resp is not None:
+            return err_resp
         msg = f"[{store_id}] 💀 CRASH F2 provocado via Dashboard"
         append_dashboard_log(msg, sender=store_id, kw_hint="CRASH")
         await broadcast_and_record(
@@ -1306,7 +1360,9 @@ async def api_crash_store(store_id: str):
 @app.post("/api/store/recover/{store_id}")
 async def api_recover_store(store_id: str):
     try:
-        res = await _run_control(recover_store_sync, store_id)
+        res, err_resp = await _run_guarded_store_action(store_id, recover_store_sync)
+        if err_resp is not None:
+            return err_resp
         msg = f"[{store_id}] 🔄 REINTEGRAÇÃO iniciada via Dashboard (catch-up Raft)"
         append_dashboard_log(msg, sender=store_id, kw_hint="STORE")
         await broadcast_and_record(
@@ -1334,8 +1390,17 @@ def recover_all_stores_sync() -> dict:
 
 @app.post("/api/store/recover-all")
 async def api_recover_all_stores():
+    if _recover_all_lock.locked():
+        return JSONResponse(
+            status_code=429,
+            content={"error": "Restauração de réplicas já em andamento; aguarde concluir."},
+        )
     try:
-        res = await _run_control(recover_all_stores_sync)
+        async with _recover_all_lock:
+            res = await _run_control(recover_all_stores_sync)
+            now_mono = time.monotonic()
+            for sid in res.get("recovered", []):
+                _store_action_last_mono[sid] = now_mono
         rec_list = res.get("recovered", [])
         msg = (
             f"[STORE] 🔄 Todas as réplicas restauradas: {', '.join(rec_list)}"
@@ -1366,7 +1431,7 @@ async def api_crash_leader():
             content={"error": "Queda de líder já em andamento; aguarde a eleição estabilizar."},
         )
     async with _crash_leader_lock:
-        if (time.monotonic() - _last_leader_crash_mono) < 1.5:
+        if (time.monotonic() - _last_leader_crash_mono) < STORE_ACTION_COOLDOWN_S:
             return JSONResponse(
                 status_code=429,
                 content={"error": "Queda de líder já em andamento; aguarde a eleição estabilizar."},
@@ -1378,8 +1443,22 @@ async def api_crash_leader():
             leader_id = snap.get("leader_id")
         if not leader_id:
             return JSONResponse(status_code=409, content={"error": "Nenhum líder Raft ativo no momento."})
-        _last_leader_crash_mono = time.monotonic()
-        res = await _run_control(crash_store_sync, leader_id)
+        lock = _get_store_action_lock(leader_id)
+        if lock.locked() or _recover_all_lock.locked():
+            return JSONResponse(
+                status_code=429,
+                content={"error": f"Ação em {leader_id} já em andamento; aguarde estabilizar."},
+            )
+        async with lock:
+            now_mono = time.monotonic()
+            _last_leader_crash_mono = now_mono
+            _store_action_last_mono[leader_id] = now_mono
+            try:
+                res = await _run_control(crash_store_sync, leader_id)
+            finally:
+                fin_mono = time.monotonic()
+                _last_leader_crash_mono = fin_mono
+                _store_action_last_mono[leader_id] = fin_mono
         msg = f"[{leader_id}] 👑💀 Líder Raft derrubado via Dashboard (disparando eleição)"
         append_dashboard_log(msg, sender=leader_id, kw_hint="CRASH")
         await broadcast_and_record(
@@ -1714,6 +1793,7 @@ async def reset_metrics():
     _replica_fencing_prev.clear()
     _cs_begin_mono.clear()
     _full_wal_cache.clear()
+    _store_action_last_mono.clear()
     cluster_state["store"]["dedup_hits"] = 0
     cluster_state["store"]["fencing_rejections"] = 0
     cluster_state["store"]["max_fencing_token"] = 0

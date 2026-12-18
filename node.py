@@ -52,6 +52,9 @@ STORE_PEERS_RAW = os.environ.get(
 STORE_PREFERRED_URL = os.environ.get("STORE_PREFERRED_URL", "").strip().rstrip("/")
 STORE_WRITE_TIMEOUT = float(os.environ.get("STORE_WRITE_TIMEOUT", "4.5"))
 STORE_MAX_REDIRECTS = int(os.environ.get("STORE_MAX_REDIRECTS", "4"))
+OBSERVER_NOTIFY_RETRIES = 3
+OBSERVER_NOTIFY_TIMEOUT = 1.5
+OBSERVER_NOTIFY_BACKOFF = 0.2
 
 PEERS = {f"node{i}": f"http://node{i}:8000" for i in range(1, 11)}
 
@@ -106,6 +109,7 @@ class NaimiTrehelNode:
             STORE_URLS[0] if STORE_URLS else None
         )
         self.store_cooldown_until: dict[str, float] = {}
+        self.recent_committed: dict[str, dict] = {}
 
         # Canais FIFO par a par por peer
         self.send_queues: dict[str, queue.Queue] = {}
@@ -201,7 +205,7 @@ class NaimiTrehelNode:
             {"event": event_type, "node_id": NODE_ID, "request_id": request_id}
         ).encode("utf-8")
         url = f"{OBSERVER_URL}/event"
-        for _ in range(30):
+        for attempt in range(OBSERVER_NOTIFY_RETRIES):
             try:
                 req = urllib.request.Request(
                     url,
@@ -209,11 +213,12 @@ class NaimiTrehelNode:
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=5) as resp:
+                with urllib.request.urlopen(req, timeout=OBSERVER_NOTIFY_TIMEOUT) as resp:
                     resp.read()
                 return
             except Exception:
-                time.sleep(0.5)
+                if attempt + 1 < OBSERVER_NOTIFY_RETRIES:
+                    time.sleep(OBSERVER_NOTIFY_BACKOFF)
         print(
             f"[WARN] Falha ao notificar observer ({event_type}) para {request_id}",
             flush=True,
@@ -575,6 +580,13 @@ class NaimiTrehelNode:
     ) -> tuple[int, dict]:
         c_id = client_id or (request_id.split("-")[0] if "-" in request_id else "client")
         with self.client_entry_lock:
+            if override_fencing_token is None:
+                with self.state_lock:
+                    cached = self.recent_committed.get(request_id)
+                if cached is not None:
+                    self.log_event("DEDUP_LOCAL", request_id, f"| R={cached.get('r_value')}")
+                    return 200, {**cached, "deduplicated": True, "local_dedup": True}
+
             wait_ms, issued_fence = self.acquire(resource, request_id)
             effective_fence = (
                 int(override_fencing_token)
@@ -632,7 +644,7 @@ class NaimiTrehelNode:
                     },
                 )
                 self.notify_dashboard("WAIT_TIME", {"wait_ms": wait_ms})
-                return 200, {
+                ok_payload = {
                     "status": "COMMITTED",
                     "node_id": NODE_ID,
                     "request_id": request_id,
@@ -646,6 +658,12 @@ class NaimiTrehelNode:
                     "replicas_acked": store_resp.get("replicas_acked"),
                     "cluster_size": store_resp.get("cluster_size"),
                 }
+                if override_fencing_token is None:
+                    with self.state_lock:
+                        self.recent_committed[request_id] = dict(ok_payload)
+                        if len(self.recent_committed) > 512:
+                            self.recent_committed.pop(next(iter(self.recent_committed)))
+                return 200, ok_payload
 
             if http_code == 409:
                 self.log_event("FENCING_REJ", request_id, f"| {store_resp}")
@@ -743,6 +761,7 @@ class NodeHandler(BaseHTTPRequestHandler):
                     STORE_URLS[0] if STORE_URLS else None
                 )
                 node.store_cooldown_until.clear()
+                node.recent_committed.clear()
             for q in node.send_queues.values():
                 while not q.empty():
                     try:
