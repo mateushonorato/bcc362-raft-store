@@ -6,8 +6,8 @@
     <title>Cluster Sync &amp; Cluster Store (Raft TP3) — Painel de Controle</title>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_final5">
-    <link rel="stylesheet" href="/static/dashboard.css?v=20261217_tp3_final5">
+    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_final6">
+    <link rel="stylesheet" href="/static/dashboard.css?v=20261217_tp3_final6">
 </head>
 <body class="tp3-shell">
     <header class="tp3-header">
@@ -89,11 +89,11 @@
                         </div>
                         <div class="history-controls">
                             <div class="history-limit-pills" role="group" aria-label="Quantidade de operações no histórico">
-                                <button class="hist-limit-btn" data-limit="10" onclick="setHistoryLimit(10)">10</button>
-                                <button class="hist-limit-btn active" data-limit="50" onclick="setHistoryLimit(50)">50</button>
+                                <button class="hist-limit-btn" data-limit="50" onclick="setHistoryLimit(50)">50</button>
+                                <button class="hist-limit-btn active" data-limit="100" onclick="setHistoryLimit(100)">100</button>
                                 <button class="hist-limit-btn" data-limit="0" onclick="setHistoryLimit(0)" id="hist-limit-all-btn">Todas</button>
                             </div>
-                            <button class="tp3-btn-mini" id="hist-order-btn" onclick="toggleHistoryOrder()" title="Alternar ordem cronológica (#1→#N vs #N→#1)">↑ #1→#N</button>
+                            <button class="tp3-btn-order" id="hist-order-btn" onclick="toggleHistoryOrder()" title="Ordem crescente (#1 → #N) — clique para inverter">⇅ Crescente</button>
                             <input type="text" id="history-search-input" class="dock-input history-search-input" placeholder="Filtrar req / nó..." oninput="setHistorySearch(this.value)" />
                         </div>
                     </div>
@@ -212,6 +212,6 @@
     <!-- TOAST DE NOTIFICAÇÃO -->
     <div id="tp3-toast" class="tp3-toast" style="display: none;"></div>
 
-    <script src="/static/dashboard.js?v=20261217_tp3_final5"></script>
+    <script src="/static/dashboard.js?v=20261217_tp3_final6"></script>
 </body>
 </html>

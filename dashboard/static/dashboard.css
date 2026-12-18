@@ -110,6 +110,63 @@
     background: rgba(56, 189, 248, 0.25);
 }
 
+.tp3-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(148, 163, 184, 0.10);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: #cbd5e1;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.76em;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tp3-btn-order {
+    background: #0f172a;
+    border: 1px solid #475569;
+    color: #e2e8f0;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 0.76em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s;
+    white-space: nowrap;
+}
+.tp3-btn-order:hover {
+    background: #1e293b;
+    border-color: #64748b;
+}
+.tp3-btn-order.is-desc {
+    background: rgba(139, 92, 246, 0.18);
+    border-color: rgba(167, 139, 250, 0.52);
+    color: #ddd6fe;
+}
+.tp3-btn-order.is-desc:hover {
+    background: rgba(139, 92, 246, 0.28);
+    border-color: rgba(167, 139, 250, 0.72);
+}
+
+.tp3-btn-jump {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.52);
+    color: #6ee7b7;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.76em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s;
+    white-space: nowrap;
+}
+.tp3-btn-jump:hover {
+    background: rgba(16, 185, 129, 0.26);
+    border-color: rgba(52, 211, 153, 0.75);
+    color: #a7f3d0;
+}
+
 .dock-status-strip {
     display: flex;
     align-items: center;

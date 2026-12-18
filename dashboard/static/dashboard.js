@@ -85,7 +85,7 @@ const TP3State = {
     lastVerifierRCounter: null,
 
     // WAL completo (mesclado entre /api/store/wal + snapshots incrementais)
-    walLimit: 50, // 10 | 50 | 0 (Todas)
+    walLimit: 100, // 50 | 100 | 0 (Todas)
     walOrder: 'asc', // 'asc' (#1 -> #N) | 'desc' (#N -> #1)
     fullWalByStore: {},
     lastWalFingerprint: '',
@@ -94,8 +94,8 @@ const TP3State = {
     walLastFetchMs: 0,
     walLastKnownMaxIdx: 0,
 
-    // Histórico Observável de R sob demanda (10 / 50 / Todas + busca + ordem)
-    historyLimit: 50,
+    // Histórico Observável de R sob demanda (50 / 100 / Todas + busca + ordem)
+    historyLimit: 100,
     historySearch: '',
     historyOrder: 'asc', // 'asc' (#1 -> #N) | 'desc' (#N -> #1)
     historyPinnedBottom: true,
@@ -406,7 +406,12 @@ function toggleHistoryOrder() {
     TP3State.historyPinnedBottom = TP3State.historyOrder === 'asc';
     const btn = document.getElementById('hist-order-btn');
     if (btn) {
-        btn.textContent = TP3State.historyOrder === 'asc' ? '↑ #1→#N' : '↓ #N→#1';
+        const isDesc = TP3State.historyOrder === 'desc';
+        btn.textContent = isDesc ? '⇅ Decrescente' : '⇅ Crescente';
+        btn.title = isDesc
+            ? 'Ordem decrescente (#N → #1) — clique para inverter'
+            : 'Ordem crescente (#1 → #N) — clique para inverter';
+        btn.classList.toggle('is-desc', isDesc);
     }
     renderHistoryTable();
 }
@@ -429,7 +434,12 @@ function toggleWalOrder() {
     TP3State.lastWalFingerprint = '';
     const btn = document.getElementById('wal-order-btn');
     if (btn) {
-        btn.textContent = TP3State.walOrder === 'asc' ? '→ #1→#N' : '← #N→#1';
+        const isDesc = TP3State.walOrder === 'desc';
+        btn.textContent = isDesc ? '⇅ Decrescente' : '⇅ Crescente';
+        btn.title = isDesc
+            ? 'Ordem decrescente (#N → #1) — clique para inverter'
+            : 'Ordem crescente (#1 → #N) — clique para inverter';
+        btn.classList.toggle('is-desc', isDesc);
     }
     const endBtn = document.getElementById('btn-wal-end');
     if (endBtn) {
@@ -660,14 +670,14 @@ function renderWalXrayPanelHTML() {
                     <span class="tp3-hint">Todas as entradas gravadas alinhadas por <code>log_index</code> · Role horizontalmente para ver do início (<code>#1</code>) ao fim.</span>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                    <span class="tp3-status-pill" id="wal-window-pill">WAL: 0 entradas</span>
+                    <span class="tp3-meta-pill" id="wal-window-pill">WAL: 0 entradas</span>
                     <div class="history-limit-pills" role="group" aria-label="Quantidade de entradas no WAL">
-                        <button class="hist-limit-btn ${TP3State.walLimit === 10 ? 'active' : ''}" data-wal-limit="10" onclick="setWalLimit(10)">10</button>
                         <button class="hist-limit-btn ${TP3State.walLimit === 50 ? 'active' : ''}" data-wal-limit="50" onclick="setWalLimit(50)">50</button>
+                        <button class="hist-limit-btn ${TP3State.walLimit === 100 ? 'active' : ''}" data-wal-limit="100" onclick="setWalLimit(100)">100</button>
                         <button class="hist-limit-btn ${TP3State.walLimit === 0 ? 'active' : ''}" data-wal-limit="0" onclick="setWalLimit(0)" id="wal-limit-all-btn">Todas</button>
                     </div>
-                    <button class="tp3-btn-mini" id="wal-order-btn" onclick="toggleWalOrder()" title="Alternar ordem das entradas WAL (#1→#N vs #N→#1)">${TP3State.walOrder === 'asc' ? '→ #1→#N' : '← #N→#1'}</button>
-                    <button class="tp3-btn-mini" id="btn-wal-end" style="display:none;" onclick="scrollWalToEnd()">${TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤'}</button>
+                    <button class="tp3-btn-order ${TP3State.walOrder === 'desc' ? 'is-desc' : ''}" id="wal-order-btn" onclick="toggleWalOrder()" title="${TP3State.walOrder === 'desc' ? 'Ordem decrescente (#N → #1) — clique para inverter' : 'Ordem crescente (#1 → #N) — clique para inverter'}">${TP3State.walOrder === 'asc' ? '⇅ Crescente' : '⇅ Decrescente'}</button>
+                    <button class="tp3-btn-jump" id="btn-wal-end" style="display:none;" onclick="scrollWalToEnd()">${TP3State.walOrder === 'asc' ? 'Ir ao final ⇥' : 'Ir ao início ⇤'}</button>
                 </div>
             </div>
             ${renderKpiStripHTML()}
@@ -1199,13 +1209,25 @@ function attachWalScrollSync() {
 }
 
 function scrollWalToEnd() {
+    if (walProgrammaticTimer) {
+        clearTimeout(walProgrammaticTimer);
+        walProgrammaticTimer = null;
+    }
+    isSyncingWalScroll = true;
     TP3State.walPinnedLatest = true;
     const scrollers = document.querySelectorAll('.wal-slots-scroll');
+    let lastTarget = 0;
     scrollers.forEach((sc) => {
-        const target = TP3State.walOrder === 'desc' ? 0 : sc.scrollWidth;
-        sc.scrollTo({ left: target, behavior: 'smooth' });
+        const maxLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
+        const target = TP3State.walOrder === 'desc' ? 0 : maxLeft;
+        sc.scrollLeft = target;
+        lastTarget = target;
     });
-    setTimeout(updateWalFadeStates, 250);
+    TP3State.walSavedScrollLeft = lastTarget;
+    requestAnimationFrame(() => {
+        updateWalFadeStates();
+        isSyncingWalScroll = false;
+    });
 }
 
 let walProgrammaticTimer = null;
@@ -1408,11 +1430,11 @@ function patchWalXrayTracks(meta) {
                     <button class="${btnCls}" style="margin-top:2px;" ${disabledAttr} onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
                 </div>
                 <div class="wal-slots-viewport">
-                    <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas à esquerda" aria-label="Rolar WAL para a esquerda"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.75,3.5 6.25,8 10.75,12.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <button type="button" class="wal-scroll-btn wal-scroll-left" onclick="nudgeWalScroll(-1)" title="Rolar entradas à esquerda" aria-label="Rolar WAL para a esquerda"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="10.5,3 5.5,8 10.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                     <div class="wal-slots-scroll">
                         <div class="wal-slots-row">${slotsHTML}</div>
                     </div>
-                    <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas à direita" aria-label="Rolar WAL para a direita"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.25,3.5 9.75,8 5.25,12.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <button type="button" class="wal-scroll-btn wal-scroll-right" onclick="nudgeWalScroll(1)" title="Rolar entradas à direita" aria-label="Rolar WAL para a direita"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><polyline points="5.5,3 10.5,8 5.5,13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                 </div>
             </div>
         `;
