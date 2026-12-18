@@ -62,6 +62,8 @@ class TestDashboardMetricsAndLogs(unittest.TestCase):
         self.srv._cs_begin_mono.clear()
         self.srv._full_wal_cache.clear()
         self.srv._store_action_last_mono.clear()
+        self.srv._store_peers_cache_mono = 0.0
+        self.srv._store_peers_cache_val = {}
         self.srv.cluster_state["store"].update(
             {
                 "replicas": {},
@@ -330,6 +332,96 @@ class TestDashboardMetricsAndLogs(unittest.TestCase):
             self.assertEqual(r4["status"], "recovered")
             r5 = asyncio.run(self.srv.api_recover_store("store2"))
             self.assertEqual(r5["status_code"], 429)
+
+    def test_get_store_peers_autodiscovers_five_stores_compose_and_respects_swarm_azure(self):
+        """Autodetecção cobre 5 stores no Compose local, 3 AZs no Swarm Azure e fallback seguro."""
+        # 1) Compose local com 5 stores descobertos via env do container
+        ps_out = "\n".join(
+            f"sd3\tstore{i}\tsd3-store{i}-1" for i in range(1, 6)
+        )
+        env_json = '["STORE_PEERS=store1=http://store1:7000,store2=http://store2:7000,store3=http://store3:7000,store4=http://store4:7000,store5=http://store5:7000"]'
+
+        def fake_run(cmd, *args, **kwargs):
+            m = mock.MagicMock()
+            m.returncode = 0
+            if cmd[:2] == ["docker", "ps"]:
+                m.stdout = ps_out
+            elif cmd[:2] == ["docker", "inspect"]:
+                m.stdout = env_json
+            else:
+                m.stdout = ""
+            return m
+
+        with (
+            mock.patch.dict("os.environ", {"RUNNING_IN_DOCKER": "true", "STORE_PEERS": self.srv.DEFAULT_STORE_PEERS_RAW}, clear=False),
+            mock.patch.object(self.srv, "is_docker_swarm", return_value=False),
+            mock.patch.object(self.srv, "get_docker_project_name", return_value="sd3"),
+            mock.patch.object(self.srv.subprocess, "run", side_effect=fake_run),
+        ):
+            peers = self.srv.get_store_peers(force_refresh=True)
+            self.assertEqual(list(peers.keys()), ["store1", "store2", "store3", "store4", "store5"])
+            self.assertEqual(peers["store5"], "http://store5:7000")
+
+        # 2) Azure Docker Swarm Multi-AZ (3 serviços store)
+        with (
+            mock.patch.dict("os.environ", {"RUNNING_IN_DOCKER": "true", "STORE_PEERS": self.srv.DEFAULT_STORE_PEERS_RAW}, clear=False),
+            mock.patch.object(self.srv, "is_docker_swarm", return_value=True),
+            mock.patch.object(
+                self.srv,
+                "get_swarm_services_by_prefix",
+                return_value={1: "tp3_store1", 2: "tp3_store2", 3: "tp3_store3"},
+            ),
+        ):
+            peers_az = self.srv.get_store_peers(force_refresh=True)
+            self.assertEqual(list(peers_az.keys()), ["store1", "store2", "store3"])
+            self.assertEqual(peers_az["store2"], "http://store2:7000")
+
+        # 3) Fallback seguro na Azure caso o CLI Swarm retorne vazio temporariamente
+        with (
+            mock.patch.dict("os.environ", {"RUNNING_IN_DOCKER": "true", "STORE_PEERS": self.srv.DEFAULT_STORE_PEERS_RAW}, clear=False),
+            mock.patch.object(self.srv, "is_docker_swarm", return_value=True),
+            mock.patch.object(self.srv, "get_swarm_services_by_prefix", return_value={}),
+        ):
+            peers_fallback = self.srv.get_store_peers(force_refresh=True)
+            self.assertEqual(list(peers_fallback.keys()), ["store1", "store2", "store3"])
+
+        # 4) STORE_PEERS customizado explícito tem precedência sem consultar Docker
+        custom = "store1=http://s1:7000,store2=http://s2:7000,store3=http://s3:7000,store4=http://s4:7000,store5=http://s5:7000"
+        with (
+            mock.patch.dict("os.environ", {"RUNNING_IN_DOCKER": "true", "STORE_PEERS": custom}, clear=False),
+            mock.patch.object(self.srv, "discover_docker_store_peers") as mock_disc,
+        ):
+            peers_custom = self.srv.get_store_peers(force_refresh=True)
+            mock_disc.assert_not_called()
+            self.assertEqual(peers_custom["store4"], "http://s4:7000")
+
+    def test_five_stores_quorum_cp_and_stale_cache_pruning(self):
+        """Com 5 réplicas, 3/5 mantém quórum (não CP), 2/5 ativa CP e voltar para 3 limpa caches órfãos."""
+        self.srv.cluster_state["store"]["replicas"] = {
+            f"store{i}": {"alive": i <= 3} for i in range(1, 6)
+        }
+        # 3/5 vivas -> tem maioria (3), timeout transitório não é Muro CP
+        self.assertFalse(self.srv._is_quorum_lost_or_cp("<urlopen error timed out>"))
+
+        # 2/5 vivas -> sem maioria (< 3), ativa Muro CP
+        self.srv.cluster_state["store"]["replicas"]["store3"]["alive"] = False
+        self.assertTrue(self.srv._is_quorum_lost_or_cp("<urlopen error timed out>"))
+
+        # Simula cache de 5 stores e transição para 3 stores
+        for i in range(1, 6):
+            self.srv._full_wal_cache[f"store{i}"] = [{"index": 1, "term": 1, "type": "WRITE"}]
+        with (
+            mock.patch.object(
+                self.srv,
+                "get_store_peers",
+                return_value={f"store{i}": f"http://store{i}:7000" for i in range(1, 4)},
+            ),
+            mock.patch.object(self.srv, "_get_json_sync", return_value=None),
+        ):
+            snap = self.srv.poll_stores_sync()
+            self.assertEqual(sorted(snap["replicas"].keys()), ["store1", "store2", "store3"])
+            self.assertNotIn("store4", self.srv._full_wal_cache)
+            self.assertNotIn("store5", self.srv._full_wal_cache)
 
 
 if __name__ == "__main__":

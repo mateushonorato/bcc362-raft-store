@@ -15,6 +15,7 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
   - `results/generate_architecture_diagram.py` — Gera o diagrama de arquitetura em alta resolução (`results/charts/00_arquitetura_tp3.png`).
   - `results/generate_charts_tp3.py` — Gera os 5 gráficos experimentais (`results/charts/01..05*.png`) a partir dos CSVs.
   - `dashboard/` — Interface Web FastAPI/WebSocket em tempo real (`dashboard/server.py`, `dashboard/static/index.html`).
+  - `local/cluster.sh` — Gerenciamento do cluster local Docker Compose + Dashboard com 3 ou 5 réplicas Raft (`start`, `scale`, `status`, `verify`, `logs`, `stop`, `destroy`).
   - `azure/cluster.sh` — Gerenciamento da stack Multi-AZ na Azure (`start`, `deploy`, `verify`, `status`, `stop`, `destroy`).
 - **Testes e Documentação:**
   - `tests/test_raft.py`, `tests/test_sync_client_observer.py` e `tests/test_dashboard_metrics.py` — Suíte `unittest` sem dependência de Docker.
@@ -28,9 +29,11 @@ Repositório do **Trabalho Prático 3 (BCC362 — Sistemas Distribuídos, UFOP)*
 # Testes unitários e de integração locais (sem Docker)
 python3 -m unittest discover -s tests -v
 
-# Execução local com Docker Compose (+ Dashboard)
-docker compose up -d observer store1 store2 store3 node1 node2 node3 node4 node5
-docker compose -f docker-compose.dashboard.yml up -d
+# Gerenciamento do cluster local Docker Compose + Dashboard (3 ou 5 réplicas Raft)
+./local/cluster.sh start 3    # ou ./local/cluster.sh start 5
+./local/cluster.sh scale 5    # alterna entre 3 e 5 réplicas com reinicialização limpa
+./local/cluster.sh verify
+./local/cluster.sh stop
 
 # Regerar diagrama e gráficos a partir dos CSVs
 python3 results/generate_architecture_diagram.py

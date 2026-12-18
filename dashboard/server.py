@@ -64,14 +64,22 @@ def _parallel_post_best_effort(urls_bodies: list[tuple[str, bytes]], timeout: fl
                 pass
 
 
-def parse_store_peers_map() -> dict[str, str]:
-    raw = os.environ.get(
-        "STORE_PEERS",
-        "store1=http://store1:7000,store2=http://store2:7000,store3=http://store3:7000",
-    )
-    in_docker = bool(os.environ.get("RUNNING_IN_DOCKER") or os.path.exists("/.dockerenv"))
+DEFAULT_STORE_PEERS_RAW = "store1=http://store1:7000,store2=http://store2:7000,store3=http://store3:7000"
+STORE_PEERS_CACHE_TTL_S = 2.0
+_store_peers_cache_mono: float = 0.0
+_store_peers_cache_val: dict[str, str] = {}
+
+
+def _store_sort_key(store_id: str) -> tuple[int, str]:
+    m = re.match(r"^store(\d+)$", str(store_id))
+    return (int(m.group(1)), str(store_id)) if m else (10**9, str(store_id))
+
+
+def _parse_store_peers_string(raw: str, in_docker: bool | None = None) -> dict[str, str]:
+    if in_docker is None:
+        in_docker = bool(os.environ.get("RUNNING_IN_DOCKER") or os.path.exists("/.dockerenv"))
     mapping: dict[str, str] = {}
-    for idx, item in enumerate([x.strip() for x in raw.split(",") if x.strip()], start=1):
+    for idx, item in enumerate([x.strip() for x in str(raw or "").split(",") if x.strip()], start=1):
         if "=" in item:
             sid, url = item.split("=", 1)
             sid, url = sid.strip(), url.strip().rstrip("/")
@@ -85,11 +93,127 @@ def parse_store_peers_map() -> dict[str, str]:
             except ValueError:
                 pass
         mapping[sid] = url
-    return mapping
+    return {sid: mapping[sid] for sid in sorted(mapping.keys(), key=_store_sort_key)}
 
 
-def get_store_peers() -> dict[str, str]:
-    return parse_store_peers_map()
+def parse_store_peers_map() -> dict[str, str]:
+    raw = os.environ.get("STORE_PEERS", DEFAULT_STORE_PEERS_RAW)
+    return _parse_store_peers_string(raw)
+
+
+def _store_url_for_id(store_id: str, in_docker: bool) -> str:
+    if in_docker:
+        return f"http://{store_id}:7000"
+    m = re.match(r"^store(\d+)$", store_id)
+    if m:
+        return f"http://localhost:{7000 + int(m.group(1))}"
+    return f"http://{store_id}:7000"
+
+
+def _discover_store_peers_from_container_env(container_name: str, in_docker: bool) -> dict[str, str]:
+    """Lê STORE_PEERS do container de uma réplica ativa/criada para refletir a topologia exata (3 ou 5 stores)."""
+    try:
+        res = subprocess.run(
+            ["docker", "inspect", container_name, "--format", "{{json .Config.Env}}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return {}
+        env_list = json.loads(res.stdout.strip())
+        if not isinstance(env_list, list):
+            return {}
+        for entry in env_list:
+            if isinstance(entry, str) and entry.startswith("STORE_PEERS="):
+                raw_peers = entry.split("=", 1)[1].strip()
+                if raw_peers:
+                    return _parse_store_peers_string(raw_peers, in_docker=in_docker)
+    except Exception:
+        pass
+    return {}
+
+
+def discover_docker_store_peers() -> dict[str, str]:
+    """Autodetecta réplicas store1..storeN no Docker Swarm ou Docker Compose (3 ou 5 stores)."""
+    if os.environ.get("DASHBOARD_DISABLE_DOCKER_DISCOVERY") == "1":
+        return {}
+    in_docker = bool(os.environ.get("RUNNING_IN_DOCKER") or os.path.exists("/.dockerenv"))
+    try:
+        if is_docker_swarm():
+            svcs = get_swarm_services_by_prefix("store", 10)
+            if svcs:
+                return {
+                    f"store{i}": _store_url_for_id(f"store{i}", in_docker)
+                    for i in sorted(svcs.keys())
+                }
+            return {}
+
+        res = subprocess.run(
+            [
+                "docker",
+                "ps",
+                "-a",
+                "--format",
+                '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Names}}',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if res.returncode != 0:
+            return {}
+
+        active_project = get_docker_project_name()
+        by_project: dict[str, dict[str, str]] = {}
+        for line in res.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 3:
+                continue
+            proj, svc, cname = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            if not re.match(r"^store\d+$", svc):
+                continue
+            by_project.setdefault(proj, {})[svc] = cname
+
+        if not by_project:
+            return {}
+
+        if active_project and active_project in by_project:
+            chosen = by_project[active_project]
+        else:
+            # Escolhe o projeto com mais réplicas store se não houver node1 para ancorar
+            chosen = max(by_project.values(), key=len)
+
+        # Prioriza o STORE_PEERS configurado no container (evita réplicas órfãs de execuções anteriores)
+        for sid in sorted(chosen.keys(), key=_store_sort_key):
+            from_env = _discover_store_peers_from_container_env(chosen[sid], in_docker=in_docker)
+            if from_env:
+                return from_env
+
+        return {
+            sid: _store_url_for_id(sid, in_docker)
+            for sid in sorted(chosen.keys(), key=_store_sort_key)
+        }
+    except Exception:
+        return {}
+
+
+def get_store_peers(force_refresh: bool = False) -> dict[str, str]:
+    global _store_peers_cache_mono, _store_peers_cache_val
+    raw_env = os.environ.get("STORE_PEERS", "").strip()
+    # Se STORE_PEERS foi explicitamente personalizado (diferente do default de 3 stores), respeita sem sobrescrever
+    if raw_env and raw_env != DEFAULT_STORE_PEERS_RAW:
+        return _parse_store_peers_string(raw_env)
+
+    now = time.monotonic()
+    if not force_refresh and _store_peers_cache_val and (now - _store_peers_cache_mono) < STORE_PEERS_CACHE_TTL_S:
+        return dict(_store_peers_cache_val)
+
+    discovered = discover_docker_store_peers()
+    peers = discovered if discovered else parse_store_peers_map()
+    _store_peers_cache_val = dict(peers)
+    _store_peers_cache_mono = now
+    return dict(peers)
 
 
 def get_observer_url() -> str:
@@ -650,8 +774,12 @@ def _wal_cache_has_gap(entries: list[dict], log_length: int) -> bool:
 
 def poll_stores_sync() -> dict:
     peers = get_store_peers()
+    for stale_sid in [sid for sid in list(_full_wal_cache.keys()) if sid not in peers]:
+        _full_wal_cache.pop(stale_sid, None)
+        _replica_dedup_prev.pop(stale_sid, None)
+        _replica_fencing_prev.pop(stale_sid, None)
     new_replicas = {}
-    with ThreadPoolExecutor(max_workers=max(3, len(peers))) as pool:
+    with ThreadPoolExecutor(max_workers=max(5, len(peers))) as pool:
         futs = {
             sid: pool.submit(_get_json_sync, f"{url}/store/status", 0.4)
             for sid, url in peers.items()
@@ -693,7 +821,7 @@ def poll_stores_sync() -> dict:
 def fetch_full_wal_sync() -> dict:
     """Busca /store/state de todas as réplicas vivas para montar o WAL completo no Raio-X."""
     peers = get_store_peers()
-    with ThreadPoolExecutor(max_workers=max(3, len(peers))) as pool:
+    with ThreadPoolExecutor(max_workers=max(5, len(peers))) as pool:
         futs = {
             sid: pool.submit(_get_json_sync, f"{url}/store/state", 1.2)
             for sid, url in peers.items()
@@ -701,7 +829,7 @@ def fetch_full_wal_sync() -> dict:
         states = {sid: fut.result() for sid, fut in futs.items()}
 
     out_replicas: dict[str, dict] = {}
-    for sid in sorted(peers.keys()):
+    for sid in sorted(peers.keys(), key=_store_sort_key):
         st = states.get(sid)
         cached_snap = cluster_state["store"]["replicas"].get(sid, {})
         if st and isinstance(st, dict):
@@ -721,8 +849,8 @@ def fetch_full_wal_sync() -> dict:
             frozen = list(_full_wal_cache.get(sid) or _normalize_wal_entries(cached_snap.get("recent_log", [])))
             out_replicas[sid] = {
                 "store_id": sid,
-                "alive": bool(cached_snap.get("alive", False)),
-                "role": cached_snap.get("role", "CRASHED") if not cached_snap.get("alive") else cached_snap.get("role", "FOLLOWER"),
+                "alive": False,
+                "role": "CRASHED",
                 "term": int(cached_snap.get("term", 0)),
                 "log_length": int(cached_snap.get("log_length", len(frozen))),
                 "commit_index": int(cached_snap.get("commit_index", 0)),
@@ -750,7 +878,7 @@ def fetch_full_history_sync(limit: int = 0) -> dict:
         reverse=True,
     )
     ordered_ids.extend(alive_others)
-    for sid in sorted(peers.keys()):
+    for sid in sorted(peers.keys(), key=_store_sort_key):
         if sid not in ordered_ids:
             ordered_ids.append(sid)
 
@@ -1209,6 +1337,27 @@ async def api_get_full_history(limit: int = 0):
 # Endpoints de Controle de Falhas F2 & Verificador (TP3)
 # ---------------------------------------------------------------------------
 def _docker_container_name_for_store(store_id: str) -> str | None:
+    proj = get_docker_project_name()
+    if proj:
+        res_proj = subprocess.run(
+            [
+                "docker",
+                "ps",
+                "-a",
+                "--filter",
+                f"label=com.docker.compose.project={proj}",
+                "--filter",
+                f"label=com.docker.compose.service={store_id}",
+                "--format",
+                "{{.Names}}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        proj_lines = [ln.strip() for ln in res_proj.stdout.splitlines() if ln.strip()]
+        if proj_lines:
+            return proj_lines[0]
     res = subprocess.run(
         ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.service={store_id}", "--format", "{{.Names}}"],
         capture_output=True,
@@ -1260,7 +1409,7 @@ def crash_store_sync(store_id: str) -> dict:
 
 def recover_store_sync(store_id: str) -> dict:
     if is_docker_swarm():
-        svcs = get_swarm_services_by_prefix("store", 5)
+        svcs = get_swarm_services_by_prefix("store", 10)
         idx = int(store_id.replace("store", ""))
         if idx in svcs:
             svc = svcs[idx]
@@ -1287,7 +1436,9 @@ def recover_store_sync(store_id: str) -> dict:
             proj_arg = f"-p {proj}" if proj else ""
             dir_arg = f"--project-directory {host_project_dir}" if host_project_dir else ""
             f1 = "/app/docker-compose.yml" if os.path.exists("/app/docker-compose.yml") else "docker-compose.yml"
-            subprocess.run(f"docker compose {proj_arg} -f {f1} {dir_arg} start {store_id}", shell=True, capture_output=True, text=True, timeout=10)
+            f5 = "/app/docker-compose.five-stores.yml" if os.path.exists("/app/docker-compose.five-stores.yml") else "docker-compose.five-stores.yml"
+            f5_arg = f"-f {f5}" if (os.path.exists(f5) and (store_id not in ("store1", "store2", "store3") or len(get_store_peers()) > 3)) else ""
+            subprocess.run(f"docker compose {proj_arg} -f {f1} {f5_arg} {dir_arg} start {store_id}", shell=True, capture_output=True, text=True, timeout=10)
 
     url = get_store_peers().get(store_id)
     if url:

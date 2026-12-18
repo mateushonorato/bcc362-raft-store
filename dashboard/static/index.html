@@ -6,8 +6,8 @@
     <title>Cluster Sync &amp; Cluster Store (Raft TP3) — Painel de Controle</title>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="/static/style.css?v=20261217_tp3_final10">
-    <link rel="stylesheet" href="/static/dashboard.css?v=20261217_tp3_final10">
+    <link rel="stylesheet" href="/static/style.css?v=20261218_tp3_five2">
+    <link rel="stylesheet" href="/static/dashboard.css?v=20261218_tp3_five2">
 </head>
 <body class="tp3-shell">
     <header class="tp3-header">
@@ -16,7 +16,7 @@
             <div id="status-bar">
                 Status: <span id="global-status" class="status-disconnected">Conectando...</span>
                 &nbsp;|&nbsp; Sync: <b>Naimi–Tréhel (5 nós)</b>
-                &nbsp;|&nbsp; Store: <b>Raft (3 AZs · WAL + Dedup + Fencing)</b>
+                &nbsp;|&nbsp; Store: <b data-bind="header-store-spec">Raft (3 AZs · WAL + Dedup + Fencing)</b>
             </div>
         </div>
 
@@ -212,6 +212,6 @@
     <!-- TOAST DE NOTIFICAÇÃO -->
     <div id="tp3-toast" class="tp3-toast" style="display: none;"></div>
 
-    <script src="/static/dashboard.js?v=20261218_tp3_final11"></script>
+    <script src="/static/dashboard.js?v=20261218_tp3_five2"></script>
 </body>
 </html>

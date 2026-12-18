@@ -18,7 +18,7 @@ const DEMO_SCENES = [
     {
         id: 2,
         pill: '2. Quedas M1 & Muro CP',
-        summary: '2/3 elege novo líder; 1/3 ergue Muro CP (UNKNOWN) preservando segurança de R.'
+        summary: 'Maioria mantém quórum e elege novo líder; abaixo da maioria ergue Muro CP (UNKNOWN) preservando R.'
     },
     {
         id: 3,
@@ -33,6 +33,17 @@ const DEMO_SCENES = [
 ];
 
 const AZ_BY_STORE = { store1: 'AZ1', store2: 'AZ2', store3: 'AZ3' };
+
+function getStoreNumber(sid) {
+    const m = /^store(\d+)$/.exec(String(sid || ''));
+    return m ? parseInt(m[1], 10) : 1000000;
+}
+
+function getStoreZoneTag(sid, totalCount = 3) {
+    if (totalCount <= 3 && AZ_BY_STORE[sid]) return AZ_BY_STORE[sid];
+    const num = getStoreNumber(sid);
+    return num < 1000000 ? `R${num}` : 'R';
+}
 
 const HOOK_OPTIONS = [
     { value: 'm2b_crash', label: 'M2b: Crash pós-commit / pré-ACK (Dedup)' },
@@ -149,6 +160,7 @@ let replaySessionEndSec = 0;
 let workloadStopInFlight = false;
 let crashLeaderInFlight = false;
 let recoverAllInFlight = false;
+let forceQuorumLossInFlight = false;
 const storeActionInFlight = new Set();
 const storeActionCooldownUntil = new Map();
 let singleWriteCursor = 0;
@@ -278,20 +290,29 @@ function getSortedSyncNodes() {
 function getStoreMetaSummary() {
     const st = TP3State.store || {};
     const replicas = st.replicas || {};
-    const ids = Object.keys(replicas).sort();
+    const ids = Object.keys(replicas).sort((a, b) => {
+        const diff = getStoreNumber(a) - getStoreNumber(b);
+        return diff !== 0 ? diff : a.localeCompare(b);
+    });
     const aliveIds = ids.filter((id) => replicas[id]?.alive);
     const totalCount = ids.length || 3;
     const majority = Math.floor(totalCount / 2) + 1;
+    const quorumLossTarget = Math.max(0, majority - 1);
     const hasQuorum = ids.length > 0 ? aliveIds.length >= majority : true;
-    const followerAliveId = aliveIds.find((id) => id !== st.leader_id && replicas[id]?.role !== 'LEADER') || null;
+    const aliveFollowerIds = aliveIds.filter((id) => id !== st.leader_id && replicas[id]?.role !== 'LEADER');
+    const followerAliveId = aliveFollowerIds[0] || null;
+    const crashesToLoseQuorum = Math.max(0, aliveIds.length - quorumLossTarget);
     return {
         st,
         replicas,
         ids,
         aliveIds,
+        aliveFollowerIds,
         aliveCount: aliveIds.length,
         totalCount,
         majority,
+        quorumLossTarget,
+        crashesToLoseQuorum,
         hasQuorum,
         followerAliveId
     };
@@ -538,7 +559,7 @@ function renderDockControlsHTML() {
                         <button class="scene-pill-btn ${s.id === TP3State.demoScene ? 'active' : ''}" onclick="setDemoScene(${s.id})">${escapeHtml(s.pill)}</button>
                     `).join('')}
                 </div>
-                <span style="font-size:0.76em; color:#94a3b8;">${escapeHtml(scene.summary)}</span>
+                <span style="font-size:0.76em; color:#94a3b8;" data-bind="demo-scene-summary">${escapeHtml(scene.summary)}</span>
             </div>
             <div class="proto-dock-row">
                 ${renderSceneActionButtonsHTML(scene.id)}
@@ -621,8 +642,8 @@ function renderLiveStagePanelHTML() {
         <section class="panel stage-panel" id="live-stage-panel">
             <div class="wal-panel-head">
                 <div>
-                    <h2>⚡ Palco Arquitetural Vivo: Sync (TP2) → Ponte / Muro CP → Triângulo Multi-AZ Raft (TP3)</h2>
-                    <span class="tp3-hint">Sem quórum (1/3), o Store ergue o Muro CP (UNKNOWN) e o Sync continua entrando e saindo da SC sem deadlock.</span>
+                    <h2 data-bind="stage-panel-title">⚡ Palco Arquitetural Vivo: Sync (TP2) → Ponte / Muro CP → Triângulo Multi-AZ Raft (TP3)</h2>
+                    <span class="tp3-hint" data-bind="stage-panel-hint">Sem quórum (1/3), o Store ergue o Muro CP (UNKNOWN) e o Sync continua entrando e saindo da SC sem deadlock.</span>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     <span class="tp3-status-pill pill-ok" data-bind="quorum-pill">Quórum 3/3</span>
@@ -658,12 +679,13 @@ function renderLiveStagePanelHTML() {
 
                 <div class="stage-zone">
                     <div class="stage-zone-title">
-                        <span>3. Cluster Store Raft (3 AZs)</span>
+                        <span data-bind="raft-zone-title">3. Cluster Store Raft (3 AZs)</span>
                         <span data-bind="raft-term-badge" style="color:#86efac;">Termo 0</span>
                     </div>
-                    <div class="raft-triangle-wrap">
-                        <svg class="raft-triangle-svg" viewBox="0 0 420 112" data-bind="raft-triangle-svg" role="img" aria-label="Triângulo de replicação Raft"></svg>
-                        <div class="raft-nodes-row" data-bind="raft-nodes-row"></div>
+                    <div class="raft-graph-stage" data-bind="raft-graph-stage" role="group" aria-label="Topologia de replicação Raft">
+                        <svg class="raft-graph-edges" viewBox="0 0 1000 1000" preserveAspectRatio="none" data-bind="raft-graph-edges" aria-hidden="true"></svg>
+                        <div class="raft-quorum-center" data-bind="raft-quorum-center"></div>
+                        <div class="raft-graph-nodes" data-bind="raft-graph-nodes"></div>
                     </div>
                 </div>
             </div>
@@ -676,7 +698,7 @@ function renderWalXrayPanelHTML() {
         <section class="panel wal-xray-panel" id="wal-xray-panel">
             <div class="wal-panel-head">
                 <div>
-                    <h2>🧬 Raio-X do Log Replicado (WAL Completo das 3 Réplicas · RaftScope)</h2>
+                    <h2 data-bind="wal-xray-title">🧬 Raio-X do Log Replicado (WAL Completo das 3 Réplicas · RaftScope)</h2>
                     <span class="tp3-hint">Todas as entradas gravadas alinhadas por <code>log_index</code> · Role horizontalmente para ver do início (<code>#1</code>) ao fim.</span>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -899,9 +921,39 @@ function schedulePatch() {
 
 function patchAll() {
     const meta = getStoreMetaSummary();
-    const { st, replicas, ids, aliveCount, totalCount, hasQuorum, followerAliveId } = meta;
+    const {
+        st, replicas, ids, aliveCount, totalCount, majority,
+        quorumLossTarget, crashesToLoseQuorum, hasQuorum, followerAliveId
+    } = meta;
 
     mergeSnapshotIntoFullWal(meta);
+
+    // 0. Títulos e legendas dinâmicas para 3 AZs vs 5 Réplicas
+    const isMultiFive = totalCount > 3;
+    document.querySelectorAll('[data-bind="header-store-spec"]').forEach((el) => {
+        el.textContent = isMultiFive
+            ? `Raft (${totalCount} Réplicas · WAL + Dedup + Fencing)`
+            : 'Raft (3 AZs · WAL + Dedup + Fencing)';
+    });
+    document.querySelectorAll('[data-bind="stage-panel-title"]').forEach((el) => {
+        el.textContent = isMultiFive
+            ? `⚡ Palco Arquitetural Vivo: Sync (TP2) → Ponte / Muro CP → Cluster Raft (${totalCount} Réplicas · TP3)`
+            : '⚡ Palco Arquitetural Vivo: Sync (TP2) → Ponte / Muro CP → Triângulo Multi-AZ Raft (TP3)';
+    });
+    document.querySelectorAll('[data-bind="stage-panel-hint"]').forEach((el) => {
+        el.textContent = `Sem quórum (${quorumLossTarget}/${totalCount}), o Store ergue o Muro CP (UNKNOWN) e o Sync continua entrando e saindo da SC sem deadlock.`;
+    });
+    document.querySelectorAll('[data-bind="raft-zone-title"]').forEach((el) => {
+        el.textContent = isMultiFive ? `3. Cluster Store Raft (${totalCount} Réplicas)` : '3. Cluster Store Raft (3 AZs)';
+    });
+    document.querySelectorAll('[data-bind="wal-xray-title"]').forEach((el) => {
+        el.textContent = `🧬 Raio-X do Log Replicado (WAL Completo das ${totalCount} Réplicas · RaftScope)`;
+    });
+    if (TP3State.dMode === 'demo' && TP3State.demoScene === 2) {
+        document.querySelectorAll('[data-bind="demo-scene-summary"]').forEach((el) => {
+            el.textContent = `${majority}/${totalCount} mantém quórum e elege líder; ${quorumLossTarget}/${totalCount} ergue Muro CP (UNKNOWN) preservando segurança de R.`;
+        });
+    }
 
     // 1. Feedback & status de carga
     const fb = TP3State.feedback;
@@ -932,13 +984,24 @@ function patchAll() {
 
     // 2. Controles únicos de falha no cabeçalho do Palco
     document.querySelectorAll('[data-bind="btn-crash-leader"]').forEach((btn) => {
-        btn.disabled = isReplayMode || crashLeaderInFlight || !st.leader_id || !hasQuorum;
-        btn.title = !hasQuorum ? 'Sem quórum Raft (1/3) — não há líder para derrubar' : 'Derrubar líder Raft atual';
+        btn.disabled = isReplayMode || crashLeaderInFlight || forceQuorumLossInFlight || !st.leader_id || !hasQuorum;
+        btn.title = !hasQuorum
+            ? `Sem quórum Raft (${aliveCount}/${totalCount}) — não há líder para derrubar`
+            : 'Derrubar líder Raft atual';
         btn.textContent = crashLeaderInFlight ? '⏳ Derrubando...' : '👑 Derrubar Líder';
     });
 
     document.querySelectorAll('[data-bind="btn-force-cp"]').forEach((btn) => {
-        btn.disabled = isReplayMode || !followerAliveId || !hasQuorum;
+        btn.disabled = isReplayMode || forceQuorumLossInFlight || recoverAllInFlight || !hasQuorum || (!followerAliveId && crashesToLoseQuorum <= 0);
+        if (forceQuorumLossInFlight) {
+            btn.textContent = '⏳ Forçando CP...';
+        } else if (!hasQuorum) {
+            btn.textContent = `🔒 Muro CP Ativo (${aliveCount}/${totalCount})`;
+        } else if (crashesToLoseQuorum === 1) {
+            btn.textContent = `💀 Derrubar +1 Réplica (Forçar ${quorumLossTarget}/${totalCount} CP)`;
+        } else {
+            btn.textContent = `💀 Derrubar ${crashesToLoseQuorum} Réplicas (Forçar ${quorumLossTarget}/${totalCount} CP)`;
+        }
     });
 
     document.querySelectorAll('[data-bind="btn-recover-smart"]').forEach((btn) => {
@@ -1211,91 +1274,138 @@ function patchSyncRingSvg() {
 function patchRaftTriangleSvgAndCards(meta) {
     const { st, replicas, ids, aliveCount, totalCount, hasQuorum } = meta;
     const storeIds = ids.length > 0 ? ids : ['store1', 'store2', 'store3'];
+    const isMultiFive = storeIds.length > 3;
 
     document.querySelectorAll('[data-bind="raft-term-badge"]').forEach((el) => {
         el.textContent = `Termo ${st.term ?? 0} · R=${st.r_counter ?? 0}`;
     });
 
-    const triSvgs = document.querySelectorAll('[data-bind="raft-triangle-svg"]');
-    if (triSvgs.length > 0) {
-        const anchors = {
-            store1: { x: 75, y: 86 },
-            store2: { x: 210, y: 24 },
-            store3: { x: 345, y: 86 }
-        };
-        const pairs = [['store1', 'store2'], ['store2', 'store3'], ['store1', 'store3']];
-        const linesSvg = pairs.map(([aId, bId]) => {
-            const p1 = anchors[aId];
-            const p2 = anchors[bId];
-            const ra = replicas[aId];
-            const rb = replicas[bId];
-            const bothAlive = ra?.alive && rb?.alive;
-            const hasLeader = bothAlive && (ra?.role === 'LEADER' || rb?.role === 'LEADER');
-            const stroke = !bothAlive ? '#ef4444' : (hasLeader ? '#2ecc71' : '#38bdf8');
-            const dash = !bothAlive ? 'stroke-dasharray="5 5" opacity="0.45"' : 'opacity="0.75"';
-            return `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="${hasLeader ? 2.6 : 1.5}" ${dash} />`;
-        }).join('');
+    const stages = document.querySelectorAll('[data-bind="raft-graph-stage"]');
+    if (stages.length === 0) return;
 
-        const nodesSvg = storeIds.slice(0, 3).map((sid) => {
-            const p = anchors[sid] || { x: 210, y: 56 };
-            const r = replicas[sid] || { alive: false, role: 'CRASHED' };
-            const role = r.alive ? (r.role || 'FOLLOWER') : 'CRASHED';
-            const fill = role === 'LEADER' ? '#14532d' : (role === 'CRASHED' ? '#7f1d1d' : (role === 'CANDIDATE' ? '#78350f' : '#0f172a'));
-            const stroke = role === 'LEADER' ? '#2ecc71' : (role === 'CRASHED' ? '#ef4444' : (role === 'CANDIDATE' ? '#f59e0b' : '#38bdf8'));
-            const icon = role === 'LEADER' ? '👑' : (role === 'CRASHED' ? '💀' : (role === 'CANDIDATE' ? '🟠' : '🔵'));
-            return `
-                <g>
-                    <rect x="${p.x - 52}" y="${p.y - 16}" width="104" height="32" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="2" />
-                    <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${icon} ${sid} · ${AZ_BY_STORE[sid] || ''}</text>
-                </g>
-            `;
-        }).join('');
+    // Coordenadas normalizadas em % (x, y) — compartilhadas entre os cards-nós e as arestas SVG (viewBox 0..1000)
+    const anchors = {};
+    const edgeList = [];
+    const edgeSet = new Set();
+    const addEdge = (a, b) => {
+        if (!anchors[a] || !anchors[b] || a === b) return;
+        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+        if (edgeSet.has(key)) return;
+        edgeSet.add(key);
+        edgeList.push([a, b]);
+    };
 
-        const qStroke = hasQuorum ? '#2ecc71' : '#f59e0b';
-        const qBadge = `
-            <g>
-                <rect x="164" y="60" width="92" height="26" rx="13" fill="rgba(2,6,23,0.94)" stroke="${qStroke}" stroke-width="1.8" />
-                <text x="210" y="77" text-anchor="middle" fill="${hasQuorum ? '#86efac' : '#fde68a'}" font-size="10.5" font-weight="800">
-                    ${hasQuorum ? `Quórum ${aliveCount}/${totalCount}` : `1/${totalCount} · CP`}
-                </text>
-            </g>
-        `;
-        triSvgs.forEach((svg) => { svg.innerHTML = linesSvg + qBadge + nodesSvg; });
+    let quorumTopPct = 53;
+    if (!isMultiFive) {
+        const triPositions = [
+            { x: 24, y: 79 }, // store1 (base esquerda)
+            { x: 50, y: 20 }, // store2 (topo)
+            { x: 76, y: 79 }  // store3 (base direita)
+        ];
+        storeIds.slice(0, 3).forEach((sid, idx) => {
+            anchors[sid] = triPositions[idx] || { x: 50, y: 50 };
+        });
+        for (let i = 0; i < storeIds.length; i++) {
+            for (let j = i + 1; j < storeIds.length; j++) {
+                addEdge(storeIds[i], storeIds[j]);
+            }
+        }
+    } else {
+        quorumTopPct = 52;
+        const n = storeIds.length;
+        const fivePositions = [
+            { x: 50, y: 14 }, // store1 (topo)
+            { x: 82, y: 43 }, // store2 (dir. superior)
+            { x: 71, y: 85 }, // store3 (dir. inferior)
+            { x: 29, y: 85 }, // store4 (esq. inferior)
+            { x: 18, y: 43 }  // store5 (esq. superior)
+        ];
+        storeIds.forEach((sid, idx) => {
+            if (n === 5 && fivePositions[idx]) {
+                anchors[sid] = fivePositions[idx];
+            } else {
+                const angle = (-Math.PI / 2) + (idx * 2 * Math.PI) / n;
+                anchors[sid] = {
+                    x: Math.round(50 + 34 * Math.cos(angle)),
+                    y: Math.round(50 + 36 * Math.sin(angle))
+                };
+            }
+        });
+        for (let i = 0; i < n; i++) {
+            addEdge(storeIds[i], storeIds[(i + 1) % n]);
+        }
+        const leaderId = st.leader_id && replicas[st.leader_id]?.alive ? st.leader_id : null;
+        if (leaderId) {
+            storeIds.forEach((sid) => {
+                if (sid !== leaderId) addEdge(leaderId, sid);
+            });
+        }
     }
 
-    const cardsContainers = document.querySelectorAll('[data-bind="raft-nodes-row"]');
-    if (cardsContainers.length > 0) {
-        const cardsHtml = storeIds.map((sid) => {
-            const r = replicas[sid] || { store_id: sid, role: 'CRASHED', alive: false };
-            const isAlive = Boolean(r.alive);
-            const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
-            const roleCls = `role-${role.toLowerCase()}`;
-            const isPending = storeActionInFlight.has(sid) || (recoverAllInFlight && !isAlive);
-            const logPreview = (r.recent_log || []).slice(-6).map((e) => {
-                const uncommitted = Number(e.index) > Number(r.commit_index || 0);
-                const noop = e.type === 'NOOP';
-                return `<span class="mini-wal-dot ${uncommitted ? 'is-uncommitted' : ''} ${noop ? 'is-noop' : ''}" title="#${e.index} T${e.term} ${e.type}"></span>`;
-            }).join('');
-            const hooks = (r.active_hooks || []).length > 0 ? `<div style="color:#fcd34d; font-size:0.9em;">🪝 ${escapeHtml(r.active_hooks.join(', '))}</div>` : '';
-            const btnCls = isAlive ? 'store-card-action' : 'store-card-action action-recover';
-            const btnLbl = isPending ? '⏳...' : (isAlive ? '💀 Derrubar' : '🔄 Reintegrar');
-            const disabledAttr = (isReplayMode || isStoreActionBlocked(sid)) ? 'disabled' : '';
+    const linesSvg = edgeList.map(([aId, bId]) => {
+        const p1 = anchors[aId];
+        const p2 = anchors[bId];
+        const ra = replicas[aId];
+        const rb = replicas[bId];
+        const bothAlive = ra?.alive && rb?.alive;
+        const hasLeader = bothAlive && (ra?.role === 'LEADER' || rb?.role === 'LEADER');
+        const stroke = !bothAlive ? '#ef4444' : (hasLeader ? '#2ecc71' : '#38bdf8');
+        const dash = !bothAlive ? 'stroke-dasharray="6 5" opacity="0.45"' : (hasLeader ? 'opacity="0.85"' : 'opacity="0.55"');
+        const width = hasLeader ? 2.6 : 1.5;
+        return `<line x1="${p1.x * 10}" y1="${p1.y * 10}" x2="${p2.x * 10}" y2="${p2.y * 10}" stroke="${stroke}" stroke-width="${width}" vector-effect="non-scaling-stroke" ${dash} />`;
+    }).join('');
 
-            return `
-                <div class="raft-vertex-card ${roleCls}">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                        <b>${sid}</b>
-                        <span class="store-role-badge role-${role}" style="font-size:0.8em; padding:1px 6px;">${role}</span>
-                    </div>
-                    <div style="color:#cbd5e1;">T${r.term ?? 0} · Log ${r.log_length ?? 0} · C${r.commit_index ?? 0} · R=${r.counter ?? 0}</div>
-                    <div class="mini-wal-dots">${logPreview || '<span style="color:#64748b;">WAL vazio</span>'}</div>
-                    ${hooks}
-                    <button class="${btnCls}" style="margin-top:2px; padding:4px 6px;" ${disabledAttr} onclick="toggleStoreCrashRecover('${sid}')">${btnLbl}</button>
+    const quorumPillHtml = `
+        <span class="raft-quorum-pill ${hasQuorum ? 'is-ok' : 'is-cp'}">
+            ${hasQuorum ? `Quórum ${aliveCount}/${totalCount}` : `${aliveCount}/${totalCount} · CP`}
+        </span>
+    `;
+
+    const nodesHtml = storeIds.map((sid) => {
+        const p = anchors[sid] || { x: 50, y: 50 };
+        const r = replicas[sid] || { store_id: sid, role: 'CRASHED', alive: false };
+        const isAlive = Boolean(r.alive);
+        const role = isAlive ? (r.role || 'FOLLOWER') : 'CRASHED';
+        const roleCls = `role-${role.toLowerCase()}`;
+        const icon = role === 'LEADER' ? '👑' : (role === 'CRASHED' ? '💀' : (role === 'CANDIDATE' ? '🟠' : '🔵'));
+        const tag = getStoreZoneTag(sid, totalCount);
+        const logPreview = (r.recent_log || []).slice(-6).map((e) => {
+            const uncommitted = Number(e.index) > Number(r.commit_index || 0);
+            const noop = e.type === 'NOOP';
+            return `<span class="mini-wal-dot ${uncommitted ? 'is-uncommitted' : ''} ${noop ? 'is-noop' : ''}" title="#${e.index} T${e.term} ${e.type}"></span>`;
+        }).join('');
+        const hooks = (r.active_hooks || []).length > 0
+            ? `<div class="raft-node-hook" title="Hook armado: ${escapeHtml(r.active_hooks.join(', '))}">🪝 ${escapeHtml(r.active_hooks.join(', '))}</div>`
+            : '';
+        const metricsLine = isMultiFive
+            ? `T${r.term ?? 0} · L${r.log_length ?? 0} · C${r.commit_index ?? 0} · R=${r.counter ?? 0}`
+            : `T${r.term ?? 0} · Log ${r.log_length ?? 0} · C${r.commit_index ?? 0} · R=${r.counter ?? 0}`;
+
+        return `
+            <div class="raft-vertex-card raft-graph-node ${roleCls}" style="left:${p.x}%; top:${p.y}%;">
+                <div class="raft-node-head">
+                    <span class="raft-node-id">${icon} <b>${sid}</b><span class="az-tag">${tag}</span></span>
+                    <span class="store-role-badge role-${role}" style="font-size:0.78em; padding:1px 6px;">${role}</span>
                 </div>
-            `;
-        }).join('');
-        cardsContainers.forEach((c) => { c.innerHTML = cardsHtml; });
-    }
+                <div class="raft-node-metrics">${metricsLine}</div>
+                <div class="mini-wal-dots">${logPreview || '<span style="color:#64748b;">WAL vazio</span>'}</div>
+                ${hooks}
+            </div>
+        `;
+    }).join('');
+
+    stages.forEach((stage) => {
+        stage.classList.toggle('is-five', isMultiFive);
+        const edgesSvg = stage.querySelector('[data-bind="raft-graph-edges"]');
+        if (edgesSvg) edgesSvg.innerHTML = linesSvg;
+        const centerEl = stage.querySelector('[data-bind="raft-quorum-center"]');
+        if (centerEl) {
+            centerEl.style.top = `${quorumTopPct}%`;
+            centerEl.innerHTML = quorumPillHtml;
+        }
+        const nodesEl = stage.querySelector('[data-bind="raft-graph-nodes"]');
+        if (nodesEl) nodesEl.innerHTML = nodesHtml;
+    });
 }
 
 // ============================================================================
@@ -1599,7 +1709,7 @@ function patchWalXrayTracks(meta) {
                     <div class="wal-meta-top">
                         <div style="display:flex; align-items:center; gap:6px;">
                             <b>${sid}</b>
-                            <span class="az-tag">${AZ_BY_STORE[sid] || 'AZ'}</span>
+                            <span class="az-tag">${getStoreZoneTag(sid, storeIds.length)}</span>
                         </div>
                         <span class="store-role-badge role-${role}">${role}</span>
                     </div>
@@ -2173,7 +2283,8 @@ function handleIncomingEvent(data) {
                 trafficChart.data.datasets[0].data = [];
                 trafficChart.update();
             }
-            setTp3Feedback('Cluster resetado (3/3 réplicas ativas, R=0).');
+            const repCount = Object.keys(s.store?.replicas || {}).length || 3;
+            setTp3Feedback(`Cluster resetado (${repCount}/${repCount} réplicas ativas, R=0).`);
         }
 
         if (s.store) {
@@ -2434,7 +2545,7 @@ async function triggerSingleWrite(targetNodeId = null) {
         }
         const meta = getStoreMetaSummary();
         if (!meta.hasQuorum) {
-            setTp3Feedback(`✍️ Escrita enviada via ${nodeId} — Store sem quórum (1/3), aguardando resposta CP (UNKNOWN)...`, false, true);
+            setTp3Feedback(`✍️ Escrita enviada via ${nodeId} — Store sem quórum (${meta.aliveCount}/${meta.totalCount}), aguardando resposta CP (UNKNOWN)...`, false, true);
         } else {
             setTp3Feedback(`✍️ Escrita disparada via ${nodeId} → Líder ${TP3State.store.leader_id || 'Raft'}.`);
         }
@@ -2482,12 +2593,34 @@ async function crashLeader() {
 }
 
 async function forceQuorumLoss() {
+    if (forceQuorumLossInFlight || recoverAllInFlight || isReplayMode) return;
     const meta = getStoreMetaSummary();
-    if (!meta.followerAliveId) {
-        showToast('É preciso estar em 2/3 ou 3/3 com seguidor vivo.');
+    if (!meta.hasQuorum || meta.crashesToLoseQuorum <= 0) {
+        showToast(`O cluster já está sem quórum (${meta.aliveCount}/${meta.totalCount}).`);
         return;
     }
-    await toggleStoreCrashRecover(meta.followerAliveId);
+    const candidates = [...meta.aliveFollowerIds];
+    if (meta.st.leader_id && meta.aliveIds.includes(meta.st.leader_id) && !candidates.includes(meta.st.leader_id)) {
+        candidates.push(meta.st.leader_id);
+    }
+    const targets = candidates.slice(0, meta.crashesToLoseQuorum);
+    if (targets.length === 0) {
+        showToast(`Nenhuma réplica elegível para forçar perda de quórum (${meta.quorumLossTarget}/${meta.totalCount}).`);
+        return;
+    }
+    forceQuorumLossInFlight = true;
+    patchAll();
+    try {
+        for (const sid of targets) {
+            const cur = getStoreMetaSummary();
+            if (!cur.hasQuorum) break;
+            if (!cur.replicas[sid]?.alive) continue;
+            await toggleStoreCrashRecover(sid);
+        }
+    } finally {
+        forceQuorumLossInFlight = false;
+        patchAll();
+    }
 }
 
 async function recoverAllStores() {
@@ -2590,7 +2723,8 @@ async function clearAllHooks() {
     const resp = await fetch('/api/store/clear-hooks', { method: 'POST' });
     const data = await resp.json();
     if (data.store) TP3State.store = data.store;
-    setTp3Feedback('Hooks limpos nas 3 réplicas.');
+    const total = getStoreMetaSummary().totalCount;
+    setTp3Feedback(`Hooks limpos nas ${total} réplicas.`);
     patchAll();
 }
 
@@ -2616,9 +2750,10 @@ async function runVerifierNow() {
 }
 
 async function resetAllMetrics() {
+    const total = getStoreMetaSummary().totalCount;
     const ok = await openCustomDialog({
         title: '🧹 Resetar Cluster e Métricas',
-        message: 'Restaurar as 3 réplicas Raft (se alguma estiver caída) e zerar R, histórico, métricas e logs?',
+        message: `Restaurar as ${total} réplicas Raft (se alguma estiver caída) e zerar R, histórico, métricas e logs?`,
         confirmLabel: 'Resetar agora'
     });
     if (!ok) return;
