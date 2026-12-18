@@ -5,6 +5,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 def _install_fastapi_stubs():
@@ -215,6 +216,80 @@ class TestDashboardMetricsAndLogs(unittest.TestCase):
         self.assertEqual(len(merged3), 22)
         self.assertEqual(merged3[-2]["term"], 3)
         self.assertEqual(merged3[-1]["request_id"], "r-new")
+
+    def test_wal_cache_has_gap_detects_internal_leading_and_large_gaps(self):
+        """_wal_cache_has_gap detecta lacuna inicial, interna e em logs grandes."""
+        self.assertFalse(self.srv._wal_cache_has_gap([], 0))
+
+        # Lacuna interna (#52..#61 ausentes) com log_length=77
+        internal_gap = [{"index": i, "term": 1, "type": "WRITE"} for i in range(1, 52)] + [
+            {"index": i, "term": 2, "type": "WRITE"} for i in range(62, 78)
+        ]
+        self.assertTrue(self.srv._wal_cache_has_gap(internal_gap, 77))
+
+        # Lacuna inicial (#1..#200 ausentes) com log_length=216
+        leading_gap = [{"index": i, "term": 2, "type": "WRITE"} for i in range(201, 217)]
+        self.assertTrue(self.srv._wal_cache_has_gap(leading_gap, 216))
+
+        # Log grande (450 entradas) com apenas 1 índice (#220) faltando no meio
+        large_gap = [{"index": i, "term": 2, "type": "WRITE"} for i in range(1, 451) if i != 220]
+        self.assertTrue(self.srv._wal_cache_has_gap(large_gap, 450))
+
+        # Log grande contíguo 1..450
+        full_large = [{"index": i, "term": 2, "type": "WRITE"} for i in range(1, 451)]
+        self.assertFalse(self.srv._wal_cache_has_gap(full_large, 450))
+
+    def test_poll_stores_sync_backfills_internal_wal_gap_regardless_of_log_size(self):
+        """poll_stores_sync preenche lacunas internas automaticamente em qualquer tamanho de log."""
+        for total_len, cached_end in ((77, 51), (350, 310)):
+            with self.subTest(total_len=total_len):
+                self.srv._full_wal_cache.clear()
+                self.srv._full_wal_cache["store1"] = [
+                    {"index": i, "term": 1, "type": "WRITE", "request_id": f"r-{i}"}
+                    for i in range(1, cached_end + 1)
+                ]
+                self.srv.cluster_state["store"]["replicas"] = {}
+                full_log = [
+                    {"index": i, "term": 2 if i > cached_end else 1, "type": "WRITE", "request_id": f"r-{i}"}
+                    for i in range(1, total_len + 1)
+                ]
+                state_calls = []
+
+                def fake_get_json(url, timeout=0.4):
+                    if url.endswith("/store/status"):
+                        return {
+                            "store_id": "store1",
+                            "role": "FOLLOWER",
+                            "term": 2,
+                            "log_length": total_len,
+                            "commit_index": total_len,
+                            "last_applied": total_len,
+                            "counter": total_len,
+                            "dedup_hits": 0,
+                            "fencing_rejections": 0,
+                            "log_conflicts_resolved": 0,
+                            "recent_log": full_log[-16:],
+                            "recent_history": [],
+                            "active_hooks": [],
+                        }
+                    if url.endswith("/store/state"):
+                        state_calls.append(url)
+                        return {"store_id": "store1", "log": list(full_log)}
+                    return None
+
+                with (
+                    mock.patch.object(self.srv, "get_store_peers", return_value={"store1": "http://store1:7001"}),
+                    mock.patch.object(self.srv, "_get_json_sync", side_effect=fake_get_json),
+                ):
+                    self.srv.poll_stores_sync()
+                    self.assertEqual(len(state_calls), 1)
+                    cached_indices = [e["index"] for e in self.srv._full_wal_cache["store1"]]
+                    self.assertEqual(cached_indices, list(range(1, total_len + 1)))
+
+                    # Segunda sondagem sem lacuna ou transição não deve rechamar /store/state
+                    state_calls.clear()
+                    self.srv.poll_stores_sync()
+                    self.assertEqual(len(state_calls), 0)
 
 
 if __name__ == "__main__":

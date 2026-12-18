@@ -636,6 +636,16 @@ def _merge_recent_log_into_cache(sid: str, log_length: int, recent_log: list[dic
     return merged
 
 
+def _wal_cache_has_gap(entries: list[dict], log_length: int) -> bool:
+    """Retorna True se o cache da réplica não cobrir contiguamente 1..log_length."""
+    target_len = int(log_length or 0)
+    if target_len <= 0:
+        return False
+    if len(entries) != target_len:
+        return True
+    return int(entries[0].get("index", 0)) != 1 or int(entries[-1].get("index", 0)) != target_len
+
+
 def poll_stores_sync() -> dict:
     peers = get_store_peers()
     new_replicas = {}
@@ -646,11 +656,18 @@ def poll_stores_sync() -> dict:
         }
         statuses = {sid: fut.result() for sid, fut in futs.items()}
     for sid, st in statuses.items():
+        prev = cluster_state["store"]["replicas"].get(sid, {})
         if st:
             new_replicas[sid] = {**st, "alive": True}
-            _merge_recent_log_into_cache(sid, int(st.get("log_length", 0)), st.get("recent_log", []))
+            log_len = int(st.get("log_length", 0))
+            merged = _merge_recent_log_into_cache(sid, log_len, st.get("recent_log", []))
+            recovered_now = bool(prev) and not bool(prev.get("alive", True))
+            conflicts_changed = int(st.get("log_conflicts_resolved", 0)) != int(prev.get("log_conflicts_resolved", 0))
+            if log_len > 0 and (_wal_cache_has_gap(merged, log_len) or recovered_now or conflicts_changed):
+                full_st = _get_json_sync(f"{peers[sid]}/store/state", 1.0)
+                if isinstance(full_st, dict) and isinstance(full_st.get("log"), list):
+                    _full_wal_cache[sid] = _normalize_wal_entries(full_st["log"])
         else:
-            prev = cluster_state["store"]["replicas"].get(sid, {})
             new_replicas[sid] = {
                 "store_id": sid,
                 "role": "CRASHED",

@@ -88,6 +88,7 @@ const TP3State = {
     walLimit: 100, // 50 | 100 | 0 (Todas)
     walOrder: 'asc', // 'asc' (#1 -> #N) | 'desc' (#N -> #1)
     fullWalByStore: {},
+    walReplicaMeta: {},
     lastWalFingerprint: '',
     walPinnedLatest: true,
     walSavedScrollLeft: null,
@@ -163,6 +164,9 @@ let renderId = 0;
 let toastTimer = null;
 let isSyncingWalScroll = false;
 let fullWalFetchInFlight = false;
+let fullWalPendingRetry = false;
+let fullWalRetryTimer = null;
+let fullWalGapRetryCount = 0;
 let fullHistoryFetchInFlight = false;
 
 // ============================================================================
@@ -386,7 +390,7 @@ function setLogFilter(filterKey) {
 function setHistoryLimit(limit) {
     TP3State.historyLimit = Number(limit);
     TP3State.historyPinnedBottom = TP3State.historyOrder === 'asc';
-    document.querySelectorAll('.hist-limit-btn').forEach((btn) => {
+    document.querySelectorAll('[data-limit]').forEach((btn) => {
         btn.classList.toggle('active', Number(btn.dataset.limit) === TP3State.historyLimit);
     });
     if (!isReplayMode) {
@@ -424,7 +428,11 @@ function setWalLimit(limit) {
     document.querySelectorAll('[data-wal-limit]').forEach((btn) => {
         btn.classList.toggle('active', Number(btn.dataset.walLimit) === TP3State.walLimit);
     });
-    patchWalXrayTracks(getStoreMetaSummary());
+    const meta = getStoreMetaSummary();
+    patchWalXrayTracks(meta);
+    if (!isReplayMode && anyAliveReplicaHasWalGap(meta)) {
+        fetchFullWal(false);
+    }
 }
 
 function toggleWalOrder() {
@@ -714,10 +722,44 @@ function mountDashboard() {
 // ============================================================================
 // BUSCA SOB DEMANDA DE WAL COMPLETO E HISTÓRICO COMPLETO
 // ============================================================================
+function hasWalGap(entries, logLen) {
+    const target = Number(logLen || 0);
+    if (target <= 0) return false;
+    if (!Array.isArray(entries) || entries.length !== target) return true;
+    return Number(entries[0].index) !== 1 || Number(entries[entries.length - 1].index) !== target;
+}
+
+function anyAliveReplicaHasWalGap(meta) {
+    const { replicas, ids } = meta || getStoreMetaSummary();
+    return ids.some((sid) => {
+        const r = replicas[sid];
+        if (!r || !r.alive) return false;
+        return hasWalGap(TP3State.fullWalByStore[sid], Number(r.log_length || 0));
+    });
+}
+
 async function fetchFullWal(force = false) {
-    if (isReplayMode || fullWalFetchInFlight) return;
+    if (isReplayMode) return;
+    if (fullWalFetchInFlight) {
+        fullWalPendingRetry = true;
+        return;
+    }
     const now = Date.now();
-    if (!force && now - TP3State.walLastFetchMs < 1200) return;
+    const elapsed = now - TP3State.walLastFetchMs;
+    if (!force && elapsed < 800) {
+        if (!fullWalRetryTimer) {
+            const waitMs = Math.max(150, 800 - elapsed);
+            fullWalRetryTimer = setTimeout(() => {
+                fullWalRetryTimer = null;
+                fetchFullWal(false);
+            }, waitMs);
+        }
+        return;
+    }
+    if (fullWalRetryTimer) {
+        clearTimeout(fullWalRetryTimer);
+        fullWalRetryTimer = null;
+    }
     fullWalFetchInFlight = true;
     TP3State.walLastFetchMs = now;
     try {
@@ -726,8 +768,25 @@ async function fetchFullWal(force = false) {
         const data = await resp.json();
         const reps = data?.replicas || {};
         Object.entries(reps).forEach(([sid, info]) => {
-            if (Array.isArray(info.log)) {
-                TP3State.fullWalByStore[sid] = info.log;
+            const infoLogLen = Number(info?.log_length || 0);
+            if (Array.isArray(info?.log) && (info.log.length > 0 || infoLogLen === 0)) {
+                const map = new Map();
+                info.log.forEach((e) => {
+                    const idx = Number(e?.index);
+                    if (Number.isInteger(idx) && idx >= 1) map.set(idx, e);
+                });
+                const curRep = TP3State.store?.replicas?.[sid];
+                const curLogLen = Math.max(infoLogLen, Number(curRep?.log_length || 0));
+                const curRecent = Array.isArray(curRep?.recent_log) ? curRep.recent_log : [];
+                curRecent.forEach((e) => {
+                    const idx = Number(e?.index);
+                    if (Number.isInteger(idx) && idx > info.log.length && idx <= curLogLen) {
+                        map.set(idx, e);
+                    }
+                });
+                TP3State.fullWalByStore[sid] = Array.from(map.values()).sort(
+                    (a, b) => Number(a.index) - Number(b.index)
+                );
             }
         });
         patchWalXrayTracks(getStoreMetaSummary());
@@ -735,6 +794,23 @@ async function fetchFullWal(force = false) {
         // Silencioso no melhor esforço
     } finally {
         fullWalFetchInFlight = false;
+        const stillHasGap = anyAliveReplicaHasWalGap(getStoreMetaSummary());
+        if (!stillHasGap) {
+            fullWalGapRetryCount = 0;
+        }
+        if (!isReplayMode && (fullWalPendingRetry || (stillHasGap && fullWalGapRetryCount < 6))) {
+            const retryDelay = fullWalPendingRetry ? 250 : 850;
+            fullWalPendingRetry = false;
+            if (stillHasGap) fullWalGapRetryCount += 1;
+            if (!fullWalRetryTimer) {
+                fullWalRetryTimer = setTimeout(() => {
+                    fullWalRetryTimer = null;
+                    fetchFullWal(false);
+                }, retryDelay);
+            }
+        } else {
+            fullWalPendingRetry = false;
+        }
     }
 }
 
@@ -750,21 +826,31 @@ function mergeSnapshotIntoFullWal(meta) {
 
         const map = new Map();
         existing.forEach((e) => {
-            const idx = Number(e.index);
-            if (!isNaN(idx) && idx > 0 && idx <= logLen) map.set(idx, e);
+            const idx = Number(e?.index);
+            if (Number.isInteger(idx) && idx >= 1 && idx <= logLen) map.set(idx, e);
         });
         recent.forEach((e) => {
-            const idx = Number(e.index);
-            if (!isNaN(idx) && idx > 0 && idx <= logLen) map.set(idx, e);
+            const idx = Number(e?.index);
+            if (Number.isInteger(idx) && idx >= 1 && idx <= logLen) map.set(idx, e);
         });
 
         const merged = Array.from(map.values()).sort((a, b) => Number(a.index) - Number(b.index));
         TP3State.fullWalByStore[sid] = merged;
 
-        // Se existe lacuna antes do bloco recent_log (ex.: abriu no meio de sessão longa), solicita WAL completo
-        if (logLen > 0 && merged.length < Math.min(logLen, 200)) {
-            const firstIdx = merged.length > 0 ? Number(merged[0].index) : logLen + 1;
-            if (firstIdx > 1) needsFullFetch = true;
+        const prevMeta = TP3State.walReplicaMeta[sid];
+        const aliveNow = Boolean(r.alive);
+        const conflictsNow = Number(r.log_conflicts_resolved || 0);
+        TP3State.walReplicaMeta[sid] = { alive: aliveNow, conflicts: conflictsNow };
+
+        if (aliveNow) {
+            const recoveredNow = Boolean(prevMeta && !prevMeta.alive);
+            const conflictsChanged = Boolean(prevMeta && prevMeta.conflicts !== conflictsNow);
+            if (recoveredNow || conflictsChanged) {
+                fullWalGapRetryCount = 0;
+            }
+            if (hasWalGap(merged, logLen) || recoveredNow || conflictsChanged) {
+                needsFullFetch = true;
+            }
         }
     });
     if (needsFullFetch && !isReplayMode) {
@@ -1317,21 +1403,28 @@ function patchWalXrayTracks(meta) {
             : 'WAL: 0 entradas';
     }
 
-    // Dirty-check para evitar flicker e perda de scroll durante polling sem novidade
+    // Dirty-check com hash da janela visível inteira (detecta preenchimento de lacunas em qualquer posição)
     const fpParts = storeIds.map((sid) => {
         const r = replicas[sid] || {};
         const eMap = byStoreMap[sid] || {};
-        const tailKeys = [];
-        for (let i = Math.max(startIdx, maxIdx - 16); i <= maxIdx; i++) {
+        let windowHash = 2166136261;
+        let visibleCount = 0;
+        for (let i = startIdx; i <= endIdx; i++) {
             const en = eMap[i];
-            if (en) tailKeys.push(`${i}:${en.term}:${en.type}`);
+            if (!en) continue;
+            visibleCount += 1;
+            const tCode = en.type === 'NOOP' ? 2 : 1;
+            const reqLen = en.request_id ? String(en.request_id).length : 0;
+            windowHash ^= (i & 0xffff) ^ ((Number(en.term || 0) & 0xff) << 16) ^ (tCode << 24) ^ ((reqLen & 0x1f) << 26);
+            windowHash = Math.imul(windowHash, 16777619) >>> 0;
         }
         return [
             sid, r.alive ? 1 : 0, r.role, r.term, r.log_length, r.commit_index,
             r.counter, r.log_conflicts_resolved, (r.active_hooks || []).join(','),
             storeActionInFlight.has(sid) ? 1 : 0,
             Object.keys(eMap).length,
-            tailKeys.join('|')
+            visibleCount,
+            windowHash
         ].join(';');
     });
     const fingerprint = `${TP3State.walLimit}:${TP3State.walOrder}:${maxIdx}::${fpParts.join('||')}`;
@@ -1976,6 +2069,13 @@ function handleIncomingEvent(data) {
             TP3State.lastVerifierRCounter = null;
             TP3State.awaitingElectionFromLeader = null;
             TP3State.fullWalByStore = {};
+            TP3State.walReplicaMeta = {};
+            fullWalPendingRetry = false;
+            fullWalGapRetryCount = 0;
+            if (fullWalRetryTimer) {
+                clearTimeout(fullWalRetryTimer);
+                fullWalRetryTimer = null;
+            }
             TP3State.lastWalFingerprint = '';
             TP3State.walPinnedLatest = true;
             TP3State.walSavedScrollLeft = null;
