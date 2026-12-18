@@ -21,9 +21,9 @@
     "not_applied_final": 0,
     "total_attempts": 52,
     "total_retries": 2,
-    "client_dedup_hits": 0,
-    "latency_p50_ms": 12.89,
-    "latency_p95_ms": 7368.63
+    "client_dedup_hits": 1,
+    "latency_p50_ms": 17.46,
+    "latency_p95_ms": 7553.8
   },
   "classification_counts": {
     "applied_once": 50,
@@ -97,8 +97,8 @@
   "lost_confirmed_count": 0,
   "lost_confirmed": [],
   "store_metrics": {
-    "dedup_hits": 0,
-    "store_dedup_hits_sum": 0,
+    "dedup_hits": 1,
+    "store_dedup_hits_sum": 1,
     "fencing_rejections": 0,
     "log_conflicts_detected": 0,
     "log_conflicts_resolved": 0
@@ -141,7 +141,7 @@
       "history_len": 50,
       "duplicate_request_ids": [],
       "integrity_ok": true,
-      "dedup_hits": 0,
+      "dedup_hits": 1,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
       "log_conflicts_resolved": 0

@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "authoritative_store": "store2",
+  "authoritative_store": "store3",
   "quorum_readable": true,
   "alive_replicas": 3,
   "total_cluster_replicas": 3,
@@ -22,8 +22,8 @@
     "total_attempts": 51,
     "total_retries": 1,
     "client_dedup_hits": 0,
-    "latency_p50_ms": 13.66,
-    "latency_p95_ms": 3350.62
+    "latency_p50_ms": 16.58,
+    "latency_p95_ms": 3573.23
   },
   "classification_counts": {
     "applied_once": 50,
@@ -119,7 +119,7 @@
       "log_conflicts_resolved": 0
     },
     "store2": {
-      "role": "LEADER",
+      "role": "FOLLOWER",
       "term": 2,
       "commit_index": 52,
       "last_applied": 52,
@@ -133,7 +133,7 @@
       "log_conflicts_resolved": 0
     },
     "store3": {
-      "role": "FOLLOWER",
+      "role": "LEADER",
       "term": 2,
       "commit_index": 52,
       "last_applied": 52,

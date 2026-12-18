@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "authoritative_store": "store2",
+  "authoritative_store": "store1",
   "quorum_readable": true,
   "alive_replicas": 3,
   "total_cluster_replicas": 3,
@@ -21,9 +21,9 @@
     "not_applied_final": 0,
     "total_attempts": 51,
     "total_retries": 1,
-    "client_dedup_hits": 2,
-    "latency_p50_ms": 13.87,
-    "latency_p95_ms": 3492.29
+    "client_dedup_hits": 1,
+    "latency_p50_ms": 16.61,
+    "latency_p95_ms": 3431.88
   },
   "classification_counts": {
     "applied_once": 50,
@@ -97,14 +97,28 @@
   "lost_confirmed_count": 0,
   "lost_confirmed": [],
   "store_metrics": {
-    "dedup_hits": 2,
-    "store_dedup_hits_sum": 2,
+    "dedup_hits": 1,
+    "store_dedup_hits_sum": 1,
     "fencing_rejections": 0,
     "log_conflicts_detected": 0,
     "log_conflicts_resolved": 0
   },
   "replicas": {
     "store1": {
+      "role": "LEADER",
+      "term": 4,
+      "commit_index": 53,
+      "last_applied": 53,
+      "counter": 50,
+      "history_len": 50,
+      "duplicate_request_ids": [],
+      "integrity_ok": true,
+      "dedup_hits": 1,
+      "fencing_rejections": 0,
+      "log_conflicts_detected": 0,
+      "log_conflicts_resolved": 0
+    },
+    "store2": {
       "role": "FOLLOWER",
       "term": 4,
       "commit_index": 53,
@@ -114,20 +128,6 @@
       "duplicate_request_ids": [],
       "integrity_ok": true,
       "dedup_hits": 0,
-      "fencing_rejections": 0,
-      "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 0
-    },
-    "store2": {
-      "role": "LEADER",
-      "term": 4,
-      "commit_index": 53,
-      "last_applied": 53,
-      "counter": 50,
-      "history_len": 50,
-      "duplicate_request_ids": [],
-      "integrity_ok": true,
-      "dedup_hits": 2,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
       "log_conflicts_resolved": 0

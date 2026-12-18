@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "authoritative_store": "store2",
+  "authoritative_store": "store3",
   "quorum_readable": true,
   "alive_replicas": 3,
   "total_cluster_replicas": 3,
@@ -21,9 +21,9 @@
     "not_applied_final": 0,
     "total_attempts": 51,
     "total_retries": 1,
-    "client_dedup_hits": 1,
-    "latency_p50_ms": 16.23,
-    "latency_p95_ms": 3382.47
+    "client_dedup_hits": 0,
+    "latency_p50_ms": 13.61,
+    "latency_p95_ms": 3431.23
   },
   "classification_counts": {
     "applied_once": 50,
@@ -97,18 +97,18 @@
   "lost_confirmed_count": 0,
   "lost_confirmed": [],
   "store_metrics": {
-    "dedup_hits": 1,
-    "store_dedup_hits_sum": 1,
+    "dedup_hits": 0,
+    "store_dedup_hits_sum": 0,
     "fencing_rejections": 0,
-    "log_conflicts_detected": 1,
+    "log_conflicts_detected": 0,
     "log_conflicts_resolved": 1
   },
   "replicas": {
     "store1": {
       "role": "FOLLOWER",
-      "term": 4,
-      "commit_index": 53,
-      "last_applied": 53,
+      "term": 2,
+      "commit_index": 52,
+      "last_applied": 52,
       "counter": 50,
       "history_len": 50,
       "duplicate_request_ids": [],
@@ -116,35 +116,35 @@
       "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 0
+      "log_conflicts_resolved": 1
     },
     "store2": {
-      "role": "LEADER",
-      "term": 4,
-      "commit_index": 53,
-      "last_applied": 53,
+      "role": "FOLLOWER",
+      "term": 2,
+      "commit_index": 52,
+      "last_applied": 52,
       "counter": 50,
       "history_len": 50,
       "duplicate_request_ids": [],
       "integrity_ok": true,
-      "dedup_hits": 1,
+      "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
       "log_conflicts_resolved": 0
     },
     "store3": {
-      "role": "FOLLOWER",
-      "term": 4,
-      "commit_index": 53,
-      "last_applied": 53,
+      "role": "LEADER",
+      "term": 2,
+      "commit_index": 52,
+      "last_applied": 52,
       "counter": 50,
       "history_len": 50,
       "duplicate_request_ids": [],
       "integrity_ok": true,
       "dedup_hits": 0,
       "fencing_rejections": 0,
-      "log_conflicts_detected": 1,
-      "log_conflicts_resolved": 1
+      "log_conflicts_detected": 0,
+      "log_conflicts_resolved": 0
     }
   }
 }

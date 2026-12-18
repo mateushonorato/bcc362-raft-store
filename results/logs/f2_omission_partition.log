@@ -1,0 +1,404 @@
+node1-1   | 2026-12-18T06:44:03.307101714Z [INIT] node1 iniciado | father=None | token=True | sync=True | store_peers=['http://store1:7000', 'http://store2:7000', 'http://store3:7000']
+node1-1   | 2026-12-18T06:44:05.433075848Z [REV_PATH ] node=node1 | req_from=node5 | father: None -> node5 | next=[]
+node1-1   | 2026-12-18T06:44:05.634591852Z [REV_PATH ] node=node1 | req_from=node3 | father: node5 -> node3 | next=[]
+node1-1   | 2026-12-18T06:44:05.809839510Z [REQUEST  ] node=node1 | req=client1-001 | token=False | fence=0 | father=node3 | next=[] 
+node1-1   | 2026-12-18T06:44:05.832254557Z [TOKEN_RECV] node=node1 | req=client5-002 | token=True | fence=3 | father=None | next=[] <- recebido de node5
+node1-1   | 2026-12-18T06:44:05.832395072Z [ACQUIRE  ] node=node1 | req=client1-001 | token=True | fence=4 | father=None | next=[] | wait_ms=22.42 | fence_issued=4
+node1-1   | 2026-12-18T06:44:05.832421853Z [ENTER    ] node=node1 | req=client1-001 | token=True | fence=4 | father=None | next=[] | fence_used=4
+node1-1   | 2026-12-18T06:44:05.841039113Z [EXIT     ] node=node1 | req=client1-001 | token=True | fence=4 | father=None | next=[] | store_status=COMMITTED r=4
+store3-1  | 2026-12-18T06:44:02.940321926Z [INIT] store3 carregou disco | term=0 | voted_for=None | log_len=0
+node1-1   | 2026-12-18T06:44:05.841061214Z [RELEASE  ] node=node1 | req=client1-001 | token=True | fence=4 | father=None | next=[] -> mantendo token local
+node1-1   | 2026-12-18T06:44:05.841067015Z [COMMITTED] node=node1 | req=client1-001 | token=True | fence=4 | father=None | next=[] | R=4 term=1 idx=5
+node1-1   | 2026-12-18T06:44:05.941311026Z [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=[]
+store3-1  | 2026-12-18T06:44:02.960311930Z [INIT] Store Raft store3 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store3
+node1-1   | 2026-12-18T06:44:06.073065247Z [REV_PATH ] node=node1 | req_from=node2 | father: node4 -> node2 | next=[]
+store3-1  | 2026-12-18T06:44:03.382079871Z [VOTE_GRANT ] store3 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
+node1-1   | 2026-12-18T06:44:06.137130020Z [REV_PATH ] node=node1 | req_from=node5 | father: node2 -> node5 | next=[]
+store3-1  | 2026-12-18T06:44:06.206703549Z [OMISSION   ] store3 | term=1 role=FOLLOWER commit=8 app=8 R=7 | drop_peers=['store1'] drop_rate=0.0
+node1-1   | 2026-12-18T06:44:06.148642389Z [REV_PATH ] node=node1 | req_from=node3 | father: node5 -> node3 | next=[]
+node1-1   | 2026-12-18T06:44:06.294678142Z [REQUEST  ] node=node1 | req=client1-002 | token=False | fence=4 | father=node3 | next=[] 
+node1-1   | 2026-12-18T06:44:06.380636967Z [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=['node2']
+node1-1   | 2026-12-18T06:44:06.592855904Z [REV_PATH ] node=node1 | req_from=node3 | father: node2 -> node3 | next=['node2']
+node1-1   | 2026-12-18T06:44:08.232341007Z [TOKEN_RECV] node=node1 | req=client4-002 | token=True | fence=9 | father=node3 | next=['node2'] <- recebido de node4
+node1-1   | 2026-12-18T06:44:08.232413144Z [ACQUIRE  ] node=node1 | req=client1-002 | token=True | fence=10 | father=node3 | next=['node2'] | wait_ms=1937.77 | fence_issued=10
+node1-1   | 2026-12-18T06:44:08.232474179Z [ENTER    ] node=node1 | req=client1-002 | token=True | fence=10 | father=node3 | next=['node2'] | fence_used=10
+observer-1  | 2026-12-18T06:44:02.373197811Z [OBSERVER] Iniciando na porta 9000...
+node1-1     | 2026-12-18T06:44:10.237172310Z [EXIT     ] node=node1 | req=client1-002 | token=True | fence=10 | father=node3 | next=['node2'] | store_status=UNKNOWN r=None
+observer-1  | 2026-12-18T06:44:05.437123435Z [OBSERVER] BEGIN | node=node5 | req=client5-001 | ativos=1
+node1-1     | 2026-12-18T06:44:10.237197157Z [RELEASE  ] node=node1 | req=client1-002 | token=False | fence=10 | father=node3 | next=[] -> enviando token para node2
+observer-1  | 2026-12-18T06:44:05.449349653Z [OBSERVER] END   | node=node5 | req=client5-001 | ativos=0
+node1-1     | 2026-12-18T06:44:10.237207416Z [UNKNOWN  ] node=node1 | req=client1-002 | token=False | fence=10 | father=node3 | next=[] | reason=timed out
+node1-1     | 2026-12-18T06:44:10.752530113Z [REQUEST  ] node=node1 | req=client1-002 | token=False | fence=10 | father=node3 | next=[] 
+node1-1     | 2026-12-18T06:44:12.841208245Z [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=['node2']
+node1-1     | 2026-12-18T06:44:14.923759046Z [REV_PATH ] node=node1 | req_from=node5 | father: node2 -> node5 | next=['node2']
+node1-1     | 2026-12-18T06:44:18.268840119Z [TOKEN_RECV] node=node1 | req=client4-002 | token=True | fence=14 | father=node5 | next=['node2'] <- recebido de node4
+store2-1  | 2026-12-18T06:44:03.168400124Z [INIT] store2 carregou disco | term=0 | voted_for=None | log_len=0
+node1-1     | 2026-12-18T06:44:18.268936401Z [ACQUIRE  ] node=node1 | req=client1-002 | token=True | fence=15 | father=node5 | next=['node2'] | wait_ms=7516.38 | fence_issued=15
+node1-1     | 2026-12-18T06:44:18.268946170Z [ENTER    ] node=node1 | req=client1-002 | token=True | fence=15 | father=node5 | next=['node2'] | fence_used=15
+observer-1  | 2026-12-18T06:44:05.638558045Z [OBSERVER] BEGIN | node=node3 | req=client3-001 | ativos=1
+observer-1  | 2026-12-18T06:44:05.645671865Z [OBSERVER] END   | node=node3 | req=client3-001 | ativos=0
+node1-1     | 2026-12-18T06:44:20.274154949Z [EXIT     ] node=node1 | req=client1-002 | token=True | fence=15 | father=node5 | next=['node2'] | store_status=UNKNOWN r=None
+store3-1  | 2026-12-18T06:44:06.708800809Z [VOTE_GRANT ] store3 | term=2 role=FOLLOWER commit=8 app=8 R=7 | Votou em store2 para term=2
+node1-1     | 2026-12-18T06:44:20.274196388Z [RELEASE  ] node=node1 | req=client1-002 | token=False | fence=15 | father=node5 | next=[] -> enviando token para node2
+node1-1     | 2026-12-18T06:44:20.274209212Z [UNKNOWN  ] node=node1 | req=client1-002 | token=False | fence=15 | father=node5 | next=[] | reason=timed out
+observer-1  | 2026-12-18T06:44:05.812272827Z [OBSERVER] BEGIN | node=node5 | req=client5-002 | ativos=1
+store2-1    | 2026-12-18T06:44:03.191707325Z [INIT] Store Raft store2 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store2
+observer-1  | 2026-12-18T06:44:05.830453544Z [OBSERVER] END   | node=node5 | req=client5-002 | ativos=0
+store3-1    | 2026-12-18T06:44:21.465276133Z [OMISSION   ] store3 | term=2 role=FOLLOWER commit=27 app=27 R=25 | drop_peers=[] drop_rate=0.0
+observer-1  | 2026-12-18T06:44:05.834108710Z [OBSERVER] BEGIN | node=node1 | req=client1-001 | ativos=1
+observer-1  | 2026-12-18T06:44:05.840669454Z [OBSERVER] END   | node=node1 | req=client1-001 | ativos=0
+observer-1  | 2026-12-18T06:44:05.943454335Z [OBSERVER] BEGIN | node=node4 | req=client4-001 | ativos=1
+node1-1     | 2026-12-18T06:44:20.274567268Z [REQUEST  ] node=node1 | req=client1-002 | token=False | fence=15 | father=node5 | next=[] 
+observer-1  | 2026-12-18T06:44:05.950244163Z [OBSERVER] END   | node=node4 | req=client4-001 | ativos=0
+store2-1    | 2026-12-18T06:44:03.377263091Z [VOTE_GRANT ] store2 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
+observer-1  | 2026-12-18T06:44:06.076317422Z [OBSERVER] BEGIN | node=node2 | req=client2-001 | ativos=1
+store2-1    | 2026-12-18T06:44:06.205677991Z [OMISSION   ] store2 | term=1 role=FOLLOWER commit=8 app=8 R=7 | drop_peers=['store1'] drop_rate=0.0
+node1-1     | 2026-12-18T06:44:20.317868984Z [TOKEN_RECV] node=node1 | req=client4-002 | token=True | fence=19 | father=None | next=[] <- recebido de node4
+store1-1    | 2026-12-18T06:44:02.715111339Z [INIT] store1 carregou disco | term=0 | voted_for=None | log_len=0
+node1-1     | 2026-12-18T06:44:20.317985243Z [ACQUIRE  ] node=node1 | req=client1-002 | token=True | fence=20 | father=None | next=[] | wait_ms=43.34 | fence_issued=20
+store1-1    | 2026-12-18T06:44:02.733488165Z [INIT] Store Raft store1 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store1
+observer-1  | 2026-12-18T06:44:06.086560002Z [OBSERVER] END   | node=node2 | req=client2-001 | ativos=0
+store1-1    | 2026-12-18T06:44:03.318659850Z [ELECTION   ] store1 | term=1 role=CANDIDATE commit=0 app=0 R=0 | Iniciando eleição para term=1 (last_idx=0, last_term=0)
+store1-1    | 2026-12-18T06:44:03.383583742Z [LEADER     ] store1 | term=1 role=LEADER commit=0 app=0 R=0 | Eleito LÍDER no term=1 | noop_idx=1
+store1-1    | 2026-12-18T06:44:06.204698912Z [OMISSION   ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | drop_peers=['store2', 'store3'] drop_rate=0.0
+store1-1    | 2026-12-18T06:44:10.229875013Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client4-002 idx=10 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:10.230134203Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:10.230198695Z Exception occurred during processing of request from ('172.18.0.8', 56072)
+store1-1    | 2026-12-18T06:44:10.231588781Z Traceback (most recent call last):
+store1-1    | 2026-12-18T06:44:10.264215392Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+store1-1    | 2026-12-18T06:44:10.264251690Z     self.finish_request(request, client_address)
+store1-1    | 2026-12-18T06:44:10.264258393Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+store1-1    | 2026-12-18T06:44:10.264263593Z     self.RequestHandlerClass(request, client_address, self)
+store2-1    | 2026-12-18T06:44:06.688035679Z [ELECTION   ] store2 | term=2 role=CANDIDATE commit=8 app=8 R=7 | Iniciando eleição para term=2 (last_idx=9, last_term=1)
+store2-1    | 2026-12-18T06:44:06.710312725Z [LEADER     ] store2 | term=2 role=LEADER commit=8 app=8 R=7 | Eleito LÍDER no term=2 | noop_idx=10
+store2-1    | 2026-12-18T06:44:21.463514856Z [OMISSION   ] store2 | term=2 role=LEADER commit=28 app=28 R=26 | drop_peers=[] drop_rate=0.0
+observer-1  | 2026-12-18T06:44:06.139929639Z [OBSERVER] BEGIN | node=node5 | req=client5-003 | ativos=1
+observer-1  | 2026-12-18T06:44:06.145738142Z [OBSERVER] END   | node=node5 | req=client5-003 | ativos=0
+observer-1  | 2026-12-18T06:44:06.152446065Z [OBSERVER] BEGIN | node=node3 | req=client3-002 | ativos=1
+observer-1  | 2026-12-18T06:44:06.157590784Z [OBSERVER] END   | node=node3 | req=client3-002 | ativos=0
+observer-1  | 2026-12-18T06:44:06.227411521Z [OBSERVER] BEGIN | node=node4 | req=client4-002 | ativos=1
+observer-1  | 2026-12-18T06:44:08.230914262Z [OBSERVER] END   | node=node4 | req=client4-002 | ativos=0
+observer-1  | 2026-12-18T06:44:08.233378708Z [OBSERVER] BEGIN | node=node1 | req=client1-002 | ativos=1
+node1-1     | 2026-12-18T06:44:20.317996074Z [ENTER    ] node=node1 | req=client1-002 | token=True | fence=20 | father=None | next=[] | fence_used=20
+node1-1     | 2026-12-18T06:44:20.324352504Z [EXIT     ] node=node1 | req=client1-002 | token=True | fence=20 | father=None | next=[] | store_status=COMMITTED r=13
+observer-1  | 2026-12-18T06:44:10.236805958Z [OBSERVER] END   | node=node1 | req=client1-002 | ativos=0
+observer-1  | 2026-12-18T06:44:10.239453480Z [OBSERVER] BEGIN | node=node2 | req=client2-002 | ativos=1
+store1-1    | 2026-12-18T06:44:10.264267961Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+observer-1  | 2026-12-18T06:44:12.244943077Z [OBSERVER] END   | node=node2 | req=client2-002 | ativos=0
+observer-1  | 2026-12-18T06:44:12.248253501Z [OBSERVER] BEGIN | node=node5 | req=client5-004 | ativos=1
+observer-1  | 2026-12-18T06:44:14.252338055Z [OBSERVER] END   | node=node5 | req=client5-004 | ativos=0
+observer-1  | 2026-12-18T06:44:14.254889696Z [OBSERVER] BEGIN | node=node3 | req=client3-003 | ativos=1
+observer-1  | 2026-12-18T06:44:16.258942491Z [OBSERVER] END   | node=node3 | req=client3-003 | ativos=0
+observer-1  | 2026-12-18T06:44:16.262054721Z [OBSERVER] BEGIN | node=node4 | req=client4-002 | ativos=1
+store1-1    | 2026-12-18T06:44:10.264272429Z     self.handle()
+store1-1    | 2026-12-18T06:44:10.264276687Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+store1-1    | 2026-12-18T06:44:10.264281086Z     self.handle_one_request()
+store1-1    | 2026-12-18T06:44:10.264285374Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+node1-1     | 2026-12-18T06:44:20.324374506Z [RELEASE  ] node=node1 | req=client1-002 | token=True | fence=20 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:20.324378513Z [COMMITTED] node=node1 | req=client1-002 | token=True | fence=20 | father=None | next=[] | R=13 term=2 idx=15
+node1-1     | 2026-12-18T06:44:20.512237759Z [REV_PATH ] node=node1 | req_from=node3 | father: None -> node3 | next=[]
+node1-1     | 2026-12-18T06:44:20.608436019Z [REQUEST  ] node=node1 | req=client1-003 | token=False | fence=20 | father=node3 | next=[] 
+node1-1     | 2026-12-18T06:44:20.610574550Z [TOKEN_RECV] node=node1 | req=client1-003 | token=True | fence=21 | father=None | next=[] <- recebido de node3
+node1-1     | 2026-12-18T06:44:20.610630285Z [ACQUIRE  ] node=node1 | req=client1-003 | token=True | fence=22 | father=None | next=[] | wait_ms=2.14 | fence_issued=22
+node1-1     | 2026-12-18T06:44:20.610639512Z [ENTER    ] node=node1 | req=client1-003 | token=True | fence=22 | father=None | next=[] | fence_used=22
+node1-1     | 2026-12-18T06:44:20.616213624Z [REV_PATH ] node=node1 | req_from=node5 | father: None -> node5 | next=['node5']
+node1-1     | 2026-12-18T06:44:20.618590856Z [EXIT     ] node=node1 | req=client1-003 | token=True | fence=22 | father=node5 | next=['node5'] | store_status=COMMITTED r=15
+node1-1     | 2026-12-18T06:44:20.618636873Z [RELEASE  ] node=node1 | req=client1-003 | token=False | fence=22 | father=node5 | next=[] -> enviando token para node5
+node1-1     | 2026-12-18T06:44:20.618664715Z [COMMITTED] node=node1 | req=client1-003 | token=False | fence=22 | father=node5 | next=[] | R=15 term=2 idx=17
+node1-1     | 2026-12-18T06:44:20.645134088Z [REV_PATH ] node=node1 | req_from=node2 | father: node5 -> node2 | next=[]
+node1-1     | 2026-12-18T06:44:21.064714856Z [REQUEST  ] node=node1 | req=client1-004 | token=False | fence=22 | father=node2 | next=[] 
+node1-1     | 2026-12-18T06:44:21.068557997Z [TOKEN_RECV] node=node1 | req=client1-004 | token=True | fence=27 | father=None | next=[] <- recebido de node5
+node1-1     | 2026-12-18T06:44:21.068642657Z [ACQUIRE  ] node=node1 | req=client1-004 | token=True | fence=28 | father=None | next=[] | wait_ms=3.98 | fence_issued=28
+node1-1     | 2026-12-18T06:44:21.068651063Z [ENTER    ] node=node1 | req=client1-004 | token=True | fence=28 | father=None | next=[] | fence_used=28
+node1-1     | 2026-12-18T06:44:21.075580686Z [EXIT     ] node=node1 | req=client1-004 | token=True | fence=28 | father=None | next=[] | store_status=COMMITTED r=21
+node1-1     | 2026-12-18T06:44:21.075602988Z [RELEASE  ] node=node1 | req=client1-004 | token=True | fence=28 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:21.075606976Z [COMMITTED] node=node1 | req=client1-004 | token=True | fence=28 | father=None | next=[] | R=21 term=2 idx=23
+node1-1     | 2026-12-18T06:44:21.103557497Z [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=[]
+node1-1     | 2026-12-18T06:44:21.145313132Z [REV_PATH ] node=node1 | req_from=node2 | father: node4 -> node2 | next=[]
+store1-1    | 2026-12-18T06:44:10.264289762Z     method()
+store1-1    | 2026-12-18T06:44:10.264294010Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:10.264298398Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:10.264302666Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:10.264307015Z     self.wfile.write(body)
+store1-1    | 2026-12-18T06:44:10.264311293Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+store1-1    | 2026-12-18T06:44:10.264315661Z     self._sock.sendall(b)
+store1-1    | 2026-12-18T06:44:10.264319939Z BrokenPipeError: [Errno 32] Broken pipe
+store1-1    | 2026-12-18T06:44:10.264324217Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:12.245115082Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client1-002 idx=11 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:12.245424637Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:12.245437351Z Exception occurred during processing of request from ('172.18.0.6', 52144)
+store1-1    | 2026-12-18T06:44:12.245708082Z Traceback (most recent call last):
+store1-1    | 2026-12-18T06:44:12.246189181Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+store1-1    | 2026-12-18T06:44:12.246221272Z     self.finish_request(request, client_address)
+store1-1    | 2026-12-18T06:44:12.246225891Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+store1-1    | 2026-12-18T06:44:12.246230058Z     self.RequestHandlerClass(request, client_address, self)
+store1-1    | 2026-12-18T06:44:12.246234236Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:12.246238414Z     self.handle()
+store1-1    | 2026-12-18T06:44:12.246242332Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+store1-1    | 2026-12-18T06:44:12.246246439Z     self.handle_one_request()
+store1-1    | 2026-12-18T06:44:12.246250517Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+store1-1    | 2026-12-18T06:44:12.246254324Z     method()
+store1-1    | 2026-12-18T06:44:12.246257801Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:12.246261318Z     self._send_json(code, resp)
+observer-1  | 2026-12-18T06:44:18.266762895Z [OBSERVER] END   | node=node4 | req=client4-002 | ativos=0
+store1-1    | 2026-12-18T06:44:12.246264734Z   File "/app/src/store.py", line 1514, in _send_json
+observer-1  | 2026-12-18T06:44:18.270013085Z [OBSERVER] BEGIN | node=node1 | req=client1-002 | ativos=1
+observer-1  | 2026-12-18T06:44:20.273731439Z [OBSERVER] END   | node=node1 | req=client1-002 | ativos=0
+observer-1  | 2026-12-18T06:44:20.276521020Z [OBSERVER] BEGIN | node=node2 | req=client2-002 | ativos=1
+observer-1  | 2026-12-18T06:44:20.292636689Z [OBSERVER] END   | node=node2 | req=client2-002 | ativos=0
+observer-1  | 2026-12-18T06:44:20.295281957Z [OBSERVER] BEGIN | node=node5 | req=client5-004 | ativos=1
+store1-1    | 2026-12-18T06:44:12.246268802Z     self.wfile.write(body)
+observer-1  | 2026-12-18T06:44:20.301343871Z [OBSERVER] END   | node=node5 | req=client5-004 | ativos=0
+store1-1    | 2026-12-18T06:44:12.246272318Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+observer-1  | 2026-12-18T06:44:20.303349059Z [OBSERVER] BEGIN | node=node3 | req=client3-003 | ativos=1
+store1-1    | 2026-12-18T06:44:12.246275825Z     self._sock.sendall(b)
+observer-1  | 2026-12-18T06:44:20.308939342Z [OBSERVER] END   | node=node3 | req=client3-003 | ativos=0
+store1-1    | 2026-12-18T06:44:12.246281947Z BrokenPipeError: [Errno 32] Broken pipe
+observer-1  | 2026-12-18T06:44:20.311103441Z [OBSERVER] BEGIN | node=node4 | req=client4-002 | ativos=1
+store1-1    | 2026-12-18T06:44:12.246285313Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:14.242311722Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client2-002 idx=12 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:14.242771070Z ----------------------------------------
+observer-1  | 2026-12-18T06:44:20.316524464Z [OBSERVER] END   | node=node4 | req=client4-002 | ativos=0
+observer-1  | 2026-12-18T06:44:20.318830260Z [OBSERVER] BEGIN | node=node1 | req=client1-002 | ativos=1
+observer-1  | 2026-12-18T06:44:20.324039062Z [OBSERVER] END   | node=node1 | req=client1-002 | ativos=0
+store1-1    | 2026-12-18T06:44:14.242791158Z Exception occurred during processing of request from ('172.18.0.10', 52644)
+observer-1  | 2026-12-18T06:44:20.514194978Z [OBSERVER] BEGIN | node=node3 | req=client3-004 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243119488Z Traceback (most recent call last):
+observer-1  | 2026-12-18T06:44:20.529502260Z [OBSERVER] END   | node=node3 | req=client3-004 | ativos=0
+store1-1    | 2026-12-18T06:44:14.243580249Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+observer-1  | 2026-12-18T06:44:20.611577124Z [OBSERVER] BEGIN | node=node1 | req=client1-003 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243602812Z     self.finish_request(request, client_address)
+observer-1  | 2026-12-18T06:44:20.618181372Z [OBSERVER] END   | node=node1 | req=client1-003 | ativos=0
+observer-1  | 2026-12-18T06:44:20.620751649Z [OBSERVER] BEGIN | node=node5 | req=client5-005 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243606489Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+node1-1     | 2026-12-18T06:44:21.404154287Z [REQUEST  ] node=node1 | req=client1-005 | token=False | fence=28 | father=node2 | next=[] 
+node1-1     | 2026-12-18T06:44:21.408765881Z [TOKEN_RECV] node=node1 | req=client1-005 | token=True | fence=32 | father=None | next=[] <- recebido de node5
+node1-1     | 2026-12-18T06:44:21.408873804Z [ACQUIRE  ] node=node1 | req=client1-005 | token=True | fence=33 | father=None | next=[] | wait_ms=4.67 | fence_issued=33
+store1-1    | 2026-12-18T06:44:14.243609765Z     self.RequestHandlerClass(request, client_address, self)
+node1-1     | 2026-12-18T06:44:21.408882270Z [ENTER    ] node=node1 | req=client1-005 | token=True | fence=33 | father=None | next=[] | fence_used=33
+node1-1     | 2026-12-18T06:44:21.416569415Z [EXIT     ] node=node1 | req=client1-005 | token=True | fence=33 | father=None | next=[] | store_status=COMMITTED r=26
+node1-1     | 2026-12-18T06:44:21.416590875Z [RELEASE  ] node=node1 | req=client1-005 | token=True | fence=33 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:21.416596867Z [COMMITTED] node=node1 | req=client1-005 | token=True | fence=33 | father=None | next=[] | R=26 term=2 idx=28
+node1-1     | 2026-12-18T06:44:21.487200869Z [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=[]
+node1-1     | 2026-12-18T06:44:21.543059510Z [REV_PATH ] node=node1 | req_from=node5 | father: node2 -> node5 | next=[]
+node1-1     | 2026-12-18T06:44:21.580142487Z [REV_PATH ] node=node1 | req_from=node3 | father: node5 -> node3 | next=[]
+store1-1    | 2026-12-18T06:44:14.243612730Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:14.243615796Z     self.handle()
+store1-1    | 2026-12-18T06:44:14.243618682Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+node1-1     | 2026-12-18T06:44:21.754698099Z [REQUEST  ] node=node1 | req=client1-006 | token=False | fence=33 | father=node3 | next=[] 
+node1-1     | 2026-12-18T06:44:21.757361261Z [TOKEN_RECV] node=node1 | req=client1-006 | token=True | fence=38 | father=None | next=[] <- recebido de node2
+node1-1     | 2026-12-18T06:44:21.757665386Z [ACQUIRE  ] node=node1 | req=client1-006 | token=True | fence=39 | father=None | next=[] | wait_ms=2.73 | fence_issued=39
+node1-1     | 2026-12-18T06:44:21.757683941Z [ENTER    ] node=node1 | req=client1-006 | token=True | fence=39 | father=None | next=[] | fence_used=39
+node1-1     | 2026-12-18T06:44:21.763868106Z [EXIT     ] node=node1 | req=client1-006 | token=True | fence=39 | father=None | next=[] | store_status=COMMITTED r=32
+node1-1     | 2026-12-18T06:44:21.763889927Z [RELEASE  ] node=node1 | req=client1-006 | token=True | fence=39 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:21.763893894Z [COMMITTED] node=node1 | req=client1-006 | token=True | fence=39 | father=None | next=[] | R=32 term=2 idx=34
+node1-1     | 2026-12-18T06:44:21.871132516Z [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=[]
+node1-1     | 2026-12-18T06:44:22.000193108Z [REV_PATH ] node=node1 | req_from=node3 | father: node4 -> node3 | next=[]
+node1-1     | 2026-12-18T06:44:22.112860088Z [REQUEST  ] node=node1 | req=client1-007 | token=False | fence=39 | father=node3 | next=[] 
+node1-1     | 2026-12-18T06:44:22.115715503Z [TOKEN_RECV] node=node1 | req=client1-007 | token=True | fence=44 | father=None | next=[] <- recebido de node5
+node1-1     | 2026-12-18T06:44:22.115801886Z [ACQUIRE  ] node=node1 | req=client1-007 | token=True | fence=45 | father=None | next=[] | wait_ms=2.88 | fence_issued=45
+node1-1     | 2026-12-18T06:44:22.115813157Z [ENTER    ] node=node1 | req=client1-007 | token=True | fence=45 | father=None | next=[] | fence_used=45
+observer-1  | 2026-12-18T06:44:20.626403708Z [OBSERVER] END   | node=node5 | req=client5-005 | ativos=0
+node1-1     | 2026-12-18T06:44:22.124250359Z [EXIT     ] node=node1 | req=client1-007 | token=True | fence=45 | father=None | next=[] | store_status=COMMITTED r=38
+node1-1     | 2026-12-18T06:44:22.124291697Z [RELEASE  ] node=node1 | req=client1-007 | token=True | fence=45 | father=None | next=[] -> mantendo token local
+store1-1    | 2026-12-18T06:44:14.243621687Z     self.handle_one_request()
+observer-1  | 2026-12-18T06:44:20.647784866Z [OBSERVER] BEGIN | node=node2 | req=client2-003 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243624583Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+observer-1  | 2026-12-18T06:44:20.654135916Z [OBSERVER] END   | node=node2 | req=client2-003 | ativos=0
+store1-1    | 2026-12-18T06:44:14.243627598Z     method()
+store1-1    | 2026-12-18T06:44:14.243630474Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:14.243647757Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:14.243665109Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:14.243668295Z     self.wfile.write(body)
+observer-1  | 2026-12-18T06:44:20.705802656Z [OBSERVER] BEGIN | node=node3 | req=client3-005 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243671331Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+observer-1  | 2026-12-18T06:44:20.711810949Z [OBSERVER] END   | node=node3 | req=client3-005 | ativos=0
+store1-1    | 2026-12-18T06:44:14.243674457Z     self._sock.sendall(b)
+observer-1  | 2026-12-18T06:44:20.821035200Z [OBSERVER] BEGIN | node=node4 | req=client4-003 | ativos=1
+store1-1    | 2026-12-18T06:44:14.243677463Z BrokenPipeError: [Errno 32] Broken pipe
+observer-1  | 2026-12-18T06:44:20.827012714Z [OBSERVER] END   | node=node4 | req=client4-003 | ativos=0
+store1-1    | 2026-12-18T06:44:14.243680559Z ----------------------------------------
+observer-1  | 2026-12-18T06:44:20.922348584Z [OBSERVER] BEGIN | node=node5 | req=client5-006 | ativos=1
+store1-1    | 2026-12-18T06:44:16.260562732Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client5-004 idx=13 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:16.260719438Z ----------------------------------------
+observer-1  | 2026-12-18T06:44:20.927774366Z [OBSERVER] END   | node=node5 | req=client5-006 | ativos=0
+observer-1  | 2026-12-18T06:44:21.069502702Z [OBSERVER] BEGIN | node=node1 | req=client1-004 | ativos=1
+observer-1  | 2026-12-18T06:44:21.075269548Z [OBSERVER] END   | node=node1 | req=client1-004 | ativos=0
+observer-1  | 2026-12-18T06:44:21.105395419Z [OBSERVER] BEGIN | node=node4 | req=client4-004 | ativos=1
+observer-1  | 2026-12-18T06:44:21.110971605Z [OBSERVER] END   | node=node4 | req=client4-004 | ativos=0
+observer-1  | 2026-12-18T06:44:21.148086712Z [OBSERVER] BEGIN | node=node2 | req=client2-004 | ativos=1
+observer-1  | 2026-12-18T06:44:21.154000185Z [OBSERVER] END   | node=node2 | req=client2-004 | ativos=0
+observer-1  | 2026-12-18T06:44:21.211065858Z [OBSERVER] BEGIN | node=node3 | req=client3-006 | ativos=1
+observer-1  | 2026-12-18T06:44:21.216861769Z [OBSERVER] END   | node=node3 | req=client3-006 | ativos=0
+observer-1  | 2026-12-18T06:44:21.293181941Z [OBSERVER] BEGIN | node=node5 | req=client5-007 | ativos=1
+observer-1  | 2026-12-18T06:44:21.299805386Z [OBSERVER] END   | node=node5 | req=client5-007 | ativos=0
+observer-1  | 2026-12-18T06:44:21.409860559Z [OBSERVER] BEGIN | node=node1 | req=client1-005 | ativos=1
+observer-1  | 2026-12-18T06:44:21.416191200Z [OBSERVER] END   | node=node1 | req=client1-005 | ativos=0
+observer-1  | 2026-12-18T06:44:21.488935416Z [OBSERVER] BEGIN | node=node2 | req=client2-005 | ativos=1
+observer-1  | 2026-12-18T06:44:21.495060770Z [OBSERVER] END   | node=node2 | req=client2-005 | ativos=0
+observer-1  | 2026-12-18T06:44:21.545823974Z [OBSERVER] BEGIN | node=node5 | req=client5-008 | ativos=1
+observer-1  | 2026-12-18T06:44:21.551845982Z [OBSERVER] END   | node=node5 | req=client5-008 | ativos=0
+observer-1  | 2026-12-18T06:44:21.582813664Z [OBSERVER] BEGIN | node=node3 | req=client3-007 | ativos=1
+observer-1  | 2026-12-18T06:44:21.588890175Z [OBSERVER] END   | node=node3 | req=client3-007 | ativos=0
+observer-1  | 2026-12-18T06:44:21.591051970Z [OBSERVER] BEGIN | node=node4 | req=client4-005 | ativos=1
+observer-1  | 2026-12-18T06:44:21.596434399Z [OBSERVER] END   | node=node4 | req=client4-005 | ativos=0
+observer-1  | 2026-12-18T06:44:21.710272370Z [OBSERVER] BEGIN | node=node2 | req=client2-006 | ativos=1
+observer-1  | 2026-12-18T06:44:21.725926207Z [OBSERVER] END   | node=node2 | req=client2-006 | ativos=0
+observer-1  | 2026-12-18T06:44:21.758203653Z [OBSERVER] BEGIN | node=node1 | req=client1-006 | ativos=1
+observer-1  | 2026-12-18T06:44:21.763584740Z [OBSERVER] END   | node=node1 | req=client1-006 | ativos=0
+observer-1  | 2026-12-18T06:44:21.872901829Z [OBSERVER] BEGIN | node=node4 | req=client4-006 | ativos=1
+observer-1  | 2026-12-18T06:44:21.878906083Z [OBSERVER] END   | node=node4 | req=client4-006 | ativos=0
+observer-1  | 2026-12-18T06:44:21.892453320Z [OBSERVER] BEGIN | node=node5 | req=client5-009 | ativos=1
+observer-1  | 2026-12-18T06:44:21.898308112Z [OBSERVER] END   | node=node5 | req=client5-009 | ativos=0
+observer-1  | 2026-12-18T06:44:21.995255579Z [OBSERVER] BEGIN | node=node2 | req=client2-007 | ativos=1
+observer-1  | 2026-12-18T06:44:22.000902599Z [OBSERVER] END   | node=node2 | req=client2-007 | ativos=0
+observer-1  | 2026-12-18T06:44:22.006030398Z [OBSERVER] BEGIN | node=node3 | req=client3-008 | ativos=1
+observer-1  | 2026-12-18T06:44:22.012438936Z [OBSERVER] END   | node=node3 | req=client3-008 | ativos=0
+observer-1  | 2026-12-18T06:44:22.073896648Z [OBSERVER] BEGIN | node=node5 | req=client5-010 | ativos=1
+observer-1  | 2026-12-18T06:44:22.079587731Z [OBSERVER] END   | node=node5 | req=client5-010 | ativos=0
+observer-1  | 2026-12-18T06:44:22.116795523Z [OBSERVER] BEGIN | node=node1 | req=client1-007 | ativos=1
+observer-1  | 2026-12-18T06:44:22.123864320Z [OBSERVER] END   | node=node1 | req=client1-007 | ativos=0
+observer-1  | 2026-12-18T06:44:22.192072426Z [OBSERVER] BEGIN | node=node4 | req=client4-007 | ativos=1
+observer-1  | 2026-12-18T06:44:22.198285455Z [OBSERVER] END   | node=node4 | req=client4-007 | ativos=0
+observer-1  | 2026-12-18T06:44:22.205321930Z [OBSERVER] BEGIN | node=node2 | req=client2-008 | ativos=1
+observer-1  | 2026-12-18T06:44:22.218491664Z [OBSERVER] END   | node=node2 | req=client2-008 | ativos=0
+observer-1  | 2026-12-18T06:44:22.228187905Z [OBSERVER] BEGIN | node=node3 | req=client3-009 | ativos=1
+observer-1  | 2026-12-18T06:44:22.236475614Z [OBSERVER] END   | node=node3 | req=client3-009 | ativos=0
+node1-1     | 2026-12-18T06:44:22.124307777Z [COMMITTED] node=node1 | req=client1-007 | token=True | fence=45 | father=None | next=[] | R=38 term=2 idx=40
+store1-1    | 2026-12-18T06:44:16.260740388Z Exception occurred during processing of request from ('172.18.0.7', 43902)
+observer-1  | 2026-12-18T06:44:22.496806338Z [OBSERVER] BEGIN | node=node3 | req=client3-010 | ativos=1
+observer-1  | 2026-12-18T06:44:22.506436473Z [OBSERVER] END   | node=node3 | req=client3-010 | ativos=0
+observer-1  | 2026-12-18T06:44:22.508788457Z [OBSERVER] BEGIN | node=node4 | req=client4-008 | ativos=1
+store1-1    | 2026-12-18T06:44:16.261006320Z Traceback (most recent call last):
+observer-1  | 2026-12-18T06:44:22.515185114Z [OBSERVER] END   | node=node4 | req=client4-008 | ativos=0
+store1-1    | 2026-12-18T06:44:16.261315585Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+observer-1  | 2026-12-18T06:44:22.573077880Z [OBSERVER] BEGIN | node=node1 | req=client1-008 | ativos=1
+observer-1  | 2026-12-18T06:44:22.578599883Z [OBSERVER] END   | node=node1 | req=client1-008 | ativos=0
+store1-1    | 2026-12-18T06:44:16.261330222Z     self.finish_request(request, client_address)
+observer-1  | 2026-12-18T06:44:22.640708374Z [OBSERVER] BEGIN | node=node2 | req=client2-009 | ativos=1
+store1-1    | 2026-12-18T06:44:16.261335011Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+observer-1  | 2026-12-18T06:44:22.647248953Z [OBSERVER] END   | node=node2 | req=client2-009 | ativos=0
+store1-1    | 2026-12-18T06:44:16.261338348Z     self.RequestHandlerClass(request, client_address, self)
+node1-1     | 2026-12-18T06:44:22.189996974Z [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=[]
+store1-1    | 2026-12-18T06:44:16.261341503Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:16.261344649Z     self.handle()
+node1-1     | 2026-12-18T06:44:22.569628712Z [REQUEST  ] node=node1 | req=client1-008 | token=False | fence=45 | father=node4 | next=[] 
+store1-1    | 2026-12-18T06:44:16.261350330Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+node1-1     | 2026-12-18T06:44:22.572222754Z [TOKEN_RECV] node=node1 | req=client1-008 | token=True | fence=50 | father=None | next=[] <- recebido de node4
+store1-1    | 2026-12-18T06:44:16.261354268Z     self.handle_one_request()
+node1-1     | 2026-12-18T06:44:22.572311271Z [ACQUIRE  ] node=node1 | req=client1-008 | token=True | fence=51 | father=None | next=[] | wait_ms=2.69 | fence_issued=51
+store1-1    | 2026-12-18T06:44:16.261357774Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+node1-1     | 2026-12-18T06:44:22.572318635Z [ENTER    ] node=node1 | req=client1-008 | token=True | fence=51 | father=None | next=[] | fence_used=51
+store1-1    | 2026-12-18T06:44:16.261361541Z     method()
+store1-1    | 2026-12-18T06:44:16.261364557Z   File "/app/src/store.py", line 1531, in do_POST
+observer-1  | 2026-12-18T06:44:22.761875525Z [OBSERVER] BEGIN | node=node4 | req=client4-009 | ativos=1
+store1-1    | 2026-12-18T06:44:16.261367723Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:16.261370759Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:16.261373845Z     self.wfile.write(body)
+observer-1  | 2026-12-18T06:44:22.767463493Z [OBSERVER] END   | node=node4 | req=client4-009 | ativos=0
+store1-1    | 2026-12-18T06:44:16.261376920Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+observer-1  | 2026-12-18T06:44:22.909971536Z [OBSERVER] BEGIN | node=node2 | req=client2-010 | ativos=1
+store1-1    | 2026-12-18T06:44:16.261380066Z     self._sock.sendall(b)
+observer-1  | 2026-12-18T06:44:22.923556895Z [OBSERVER] END   | node=node2 | req=client2-010 | ativos=0
+store1-1    | 2026-12-18T06:44:16.261383172Z BrokenPipeError: [Errno 32] Broken pipe
+observer-1  | 2026-12-18T06:44:22.931109625Z [OBSERVER] BEGIN | node=node1 | req=client1-009 | ativos=1
+store1-1    | 2026-12-18T06:44:16.261386278Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:18.266839229Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client3-003 idx=14 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:18.267130179Z ----------------------------------------
+observer-1  | 2026-12-18T06:44:22.937761784Z [OBSERVER] END   | node=node1 | req=client1-009 | ativos=0
+node1-1     | 2026-12-18T06:44:22.578935718Z [EXIT     ] node=node1 | req=client1-008 | token=True | fence=51 | father=None | next=[] | store_status=COMMITTED r=44
+observer-1  | 2026-12-18T06:44:23.048357000Z [OBSERVER] BEGIN | node=node4 | req=client4-010 | ativos=1
+observer-1  | 2026-12-18T06:44:23.054530314Z [OBSERVER] END   | node=node4 | req=client4-010 | ativos=0
+node1-1     | 2026-12-18T06:44:22.578957318Z [RELEASE  ] node=node1 | req=client1-008 | token=True | fence=51 | father=None | next=[] -> mantendo token local
+observer-1  | 2026-12-18T06:44:23.400642283Z [OBSERVER] BEGIN | node=node1 | req=client1-010 | ativos=1
+node1-1     | 2026-12-18T06:44:22.578962588Z [COMMITTED] node=node1 | req=client1-008 | token=True | fence=51 | father=None | next=[] | R=44 term=2 idx=46
+node1-1     | 2026-12-18T06:44:22.637939723Z [REV_PATH ] node=node1 | req_from=node2 | father: None -> node2 | next=[]
+observer-1  | 2026-12-18T06:44:23.420059131Z [OBSERVER] END   | node=node1 | req=client1-010 | ativos=0
+node1-1     | 2026-12-18T06:44:22.928153880Z [REQUEST  ] node=node1 | req=client1-009 | token=False | fence=51 | father=node2 | next=[] 
+store1-1    | 2026-12-18T06:44:18.267137723Z Exception occurred during processing of request from ('172.18.0.9', 45746)
+store1-1    | 2026-12-18T06:44:18.267377115Z Traceback (most recent call last):
+store1-1    | 2026-12-18T06:44:18.267720554Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+store1-1    | 2026-12-18T06:44:18.267749469Z     self.finish_request(request, client_address)
+store1-1    | 2026-12-18T06:44:18.267753606Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+store1-1    | 2026-12-18T06:44:18.267757273Z     self.RequestHandlerClass(request, client_address, self)
+store1-1    | 2026-12-18T06:44:18.267760890Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:18.267764427Z     self.handle()
+store1-1    | 2026-12-18T06:44:18.267767994Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+store1-1    | 2026-12-18T06:44:18.267771610Z     self.handle_one_request()
+store1-1    | 2026-12-18T06:44:18.267775007Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+node1-1     | 2026-12-18T06:44:22.930116399Z [TOKEN_RECV] node=node1 | req=client1-009 | token=True | fence=54 | father=None | next=[] <- recebido de node2
+node1-1     | 2026-12-18T06:44:22.930237858Z [ACQUIRE  ] node=node1 | req=client1-009 | token=True | fence=55 | father=None | next=[] | wait_ms=2.04 | fence_issued=55
+node1-1     | 2026-12-18T06:44:22.930257435Z [ENTER    ] node=node1 | req=client1-009 | token=True | fence=55 | father=None | next=[] | fence_used=55
+node1-1     | 2026-12-18T06:44:22.938143545Z [EXIT     ] node=node1 | req=client1-009 | token=True | fence=55 | father=None | next=[] | store_status=COMMITTED r=48
+node1-1     | 2026-12-18T06:44:22.938180946Z [RELEASE  ] node=node1 | req=client1-009 | token=True | fence=55 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:22.938185625Z [COMMITTED] node=node1 | req=client1-009 | token=True | fence=55 | father=None | next=[] | R=48 term=2 idx=50
+node1-1     | 2026-12-18T06:44:23.046071732Z [REV_PATH ] node=node1 | req_from=node4 | father: None -> node4 | next=[]
+node1-1     | 2026-12-18T06:44:23.396955196Z [REQUEST  ] node=node1 | req=client1-010 | token=False | fence=55 | father=node4 | next=[] 
+node1-1     | 2026-12-18T06:44:23.399300398Z [TOKEN_RECV] node=node1 | req=client1-010 | token=True | fence=56 | father=None | next=[] <- recebido de node4
+node1-1     | 2026-12-18T06:44:23.399389486Z [ACQUIRE  ] node=node1 | req=client1-010 | token=True | fence=57 | father=None | next=[] | wait_ms=2.46 | fence_issued=57
+node1-1     | 2026-12-18T06:44:23.399395167Z [ENTER    ] node=node1 | req=client1-010 | token=True | fence=57 | father=None | next=[] | fence_used=57
+node1-1     | 2026-12-18T06:44:23.420339030Z [EXIT     ] node=node1 | req=client1-010 | token=True | fence=57 | father=None | next=[] | store_status=COMMITTED r=50
+node1-1     | 2026-12-18T06:44:23.420349249Z [RELEASE  ] node=node1 | req=client1-010 | token=True | fence=57 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:44:23.420352836Z [COMMITTED] node=node1 | req=client1-010 | token=True | fence=57 | father=None | next=[] | R=50 term=2 idx=52
+store1-1    | 2026-12-18T06:44:18.267778644Z     method()
+store1-1    | 2026-12-18T06:44:18.267781940Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:18.267785396Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:18.267788963Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:18.267793983Z     self.wfile.write(body)
+store1-1    | 2026-12-18T06:44:18.267797630Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+store1-1    | 2026-12-18T06:44:18.267801477Z     self._sock.sendall(b)
+store1-1    | 2026-12-18T06:44:18.267805104Z BrokenPipeError: [Errno 32] Broken pipe
+store1-1    | 2026-12-18T06:44:18.267808921Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:20.274347854Z [UNKNOWN    ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | req=client4-002 idx=15 sem confirmação: COMMIT_TIMEOUT_NO_QUORUM
+store1-1    | 2026-12-18T06:44:20.274659182Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:20.274671155Z Exception occurred during processing of request from ('172.18.0.8', 36792)
+store1-1    | 2026-12-18T06:44:20.275008993Z Traceback (most recent call last):
+store1-1    | 2026-12-18T06:44:20.275386266Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+store1-1    | 2026-12-18T06:44:20.275398088Z     self.finish_request(request, client_address)
+store1-1    | 2026-12-18T06:44:20.275401374Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+store1-1    | 2026-12-18T06:44:20.275404591Z     self.RequestHandlerClass(request, client_address, self)
+store1-1    | 2026-12-18T06:44:20.275407616Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:20.275410812Z     self.handle()
+store1-1    | 2026-12-18T06:44:20.275413818Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+store1-1    | 2026-12-18T06:44:20.275416834Z     self.handle_one_request()
+store1-1    | 2026-12-18T06:44:20.275419799Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+store1-1    | 2026-12-18T06:44:20.275422815Z     method()
+store1-1    | 2026-12-18T06:44:20.275436180Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:20.275453814Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:20.275457911Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:20.275462239Z     self.wfile.write(body)
+store1-1    | 2026-12-18T06:44:20.275466327Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+store1-1    | 2026-12-18T06:44:20.275470225Z     self._sock.sendall(b)
+store1-1    | 2026-12-18T06:44:20.275477067Z BrokenPipeError: [Errno 32] Broken pipe
+store1-1    | 2026-12-18T06:44:20.275481195Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:21.461794926Z [OMISSION   ] store1 | term=1 role=LEADER commit=9 app=9 R=8 | drop_peers=[] drop_rate=0.0
+store1-1    | 2026-12-18T06:44:21.494098361Z [STEP_DOWN  ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Deixou liderança para term=2 leader=store2
+store1-1    | 2026-12-18T06:44:21.494125543Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=10 old_term=1 req=client4-002 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494129801Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=11 old_term=1 req=client1-002 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494133037Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=12 old_term=1 req=client2-002 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494136213Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=13 old_term=1 req=client5-004 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494141383Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=14 old_term=1 req=client3-003 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494144599Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=15 old_term=1 req=client4-002 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.494147765Z [TRUNCATE   ] store1 | term=2 role=FOLLOWER commit=9 app=9 R=8 | Resolvido conflito idx=16 old_term=1 req=client1-002 -> novo term=2
+store1-1    | 2026-12-18T06:44:21.496641516Z [UNKNOWN    ] store1 | term=2 role=FOLLOWER commit=28 app=28 R=26 | req=client1-002 idx=16 sem confirmação: STEPPED_DOWN
+store1-1    | 2026-12-18T06:44:21.496800206Z ----------------------------------------
+store1-1    | 2026-12-18T06:44:21.496835403Z Exception occurred during processing of request from ('172.18.0.6', 43120)
+store1-1    | 2026-12-18T06:44:21.497171297Z Traceback (most recent call last):
+store1-1    | 2026-12-18T06:44:21.497529675Z   File "/usr/local/lib/python3.12/socketserver.py", line 697, in process_request_thread
+store1-1    | 2026-12-18T06:44:21.497548039Z     self.finish_request(request, client_address)
+store1-1    | 2026-12-18T06:44:21.497552057Z   File "/usr/local/lib/python3.12/socketserver.py", line 362, in finish_request
+store1-1    | 2026-12-18T06:44:21.497555323Z     self.RequestHandlerClass(request, client_address, self)
+store1-1    | 2026-12-18T06:44:21.497558569Z   File "/usr/local/lib/python3.12/socketserver.py", line 766, in __init__
+store1-1    | 2026-12-18T06:44:21.497561775Z     self.handle()
+store1-1    | 2026-12-18T06:44:21.497564801Z   File "/usr/local/lib/python3.12/http/server.py", line 440, in handle
+store1-1    | 2026-12-18T06:44:21.497576693Z     self.handle_one_request()
+store1-1    | 2026-12-18T06:44:21.497588386Z   File "/usr/local/lib/python3.12/http/server.py", line 428, in handle_one_request
+store1-1    | 2026-12-18T06:44:21.497591672Z     method()
+store1-1    | 2026-12-18T06:44:21.497594728Z   File "/app/src/store.py", line 1531, in do_POST
+store1-1    | 2026-12-18T06:44:21.497597863Z     self._send_json(code, resp)
+store1-1    | 2026-12-18T06:44:21.497600929Z   File "/app/src/store.py", line 1514, in _send_json
+store1-1    | 2026-12-18T06:44:21.497604075Z     self.wfile.write(body)
+store1-1    | 2026-12-18T06:44:21.497607151Z   File "/usr/local/lib/python3.12/socketserver.py", line 845, in write
+store1-1    | 2026-12-18T06:44:21.497610317Z     self._sock.sendall(b)
+store1-1    | 2026-12-18T06:44:21.497615777Z BrokenPipeError: [Errno 32] Broken pipe
+store1-1    | 2026-12-18T06:44:21.497618913Z ----------------------------------------

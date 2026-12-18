@@ -1,53 +1,53 @@
-store3-1    | 2026-12-09T16:58:33.445203791Z [INIT] store3 carregou disco | term=0 | voted_for=None | log_len=0
-store2-1    | 2026-12-09T16:58:33.673552967Z [INIT] store2 carregou disco | term=0 | voted_for=None | log_len=0
-store2-1    | 2026-12-09T16:58:33.694664107Z [INIT] Store Raft store2 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store2
-store2-1    | 2026-12-09T16:58:34.047138753Z [VOTE_GRANT ] store2 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
-store3-1    | 2026-12-09T16:58:33.467550362Z [INIT] Store Raft store3 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store3
-store3-1    | 2026-12-09T16:58:34.046579309Z [VOTE_GRANT ] store3 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store1 para term=1
-observer-1  | 2026-12-09T16:58:33.740282279Z [OBSERVER] Iniciando na porta 9000...
-observer-1  | 2026-12-09T16:58:34.936150354Z [OBSERVER] BEGIN | node=node1 | req=f1seed-001 | ativos=1
-observer-1  | 2026-12-09T16:58:34.952154042Z [OBSERVER] END   | node=node1 | req=f1seed-001 | ativos=0
-observer-1  | 2026-12-09T16:58:34.958067457Z [OBSERVER] BEGIN | node=node1 | req=f1seed-002 | ativos=1
-store1-1    | 2026-12-09T16:58:33.246082373Z [INIT] store1 carregou disco | term=0 | voted_for=None | log_len=0
-node1-1     | 2026-12-09T16:58:33.967199259Z [INIT] node1 iniciado | father=None | token=True | sync=True | store_peers=['http://store1:7000', 'http://store2:7000', 'http://store3:7000']
-store1-1    | 2026-12-09T16:58:33.264174868Z [INIT] Store Raft store1 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store1
-store1-1    | 2026-12-09T16:58:33.999990499Z [ELECTION   ] store1 | term=1 role=CANDIDATE commit=0 app=0 R=0 | Iniciando eleição para term=1 (last_idx=0, last_term=0)
-observer-1  | 2026-12-09T16:58:34.963857266Z [OBSERVER] END   | node=node1 | req=f1seed-002 | ativos=0
-observer-1  | 2026-12-09T16:58:34.968059364Z [OBSERVER] BEGIN | node=node1 | req=f1seed-003 | ativos=1
-observer-1  | 2026-12-09T16:58:34.973293826Z [OBSERVER] END   | node=node1 | req=f1seed-003 | ativos=0
-observer-1  | 2026-12-09T16:58:34.977587679Z [OBSERVER] BEGIN | node=node1 | req=f1stale-001 | ativos=1
-node1-1     | 2026-12-09T16:58:34.935172322Z [REQUEST  ] node=node1 | req=f1seed-001 | token=True | fence=0 | father=None | next=[] 
-node1-1     | 2026-12-09T16:58:34.935205125Z [ACQUIRE  ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | wait_ms=0.03 | fence_issued=1
-node1-1     | 2026-12-09T16:58:34.935209964Z [ENTER    ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | fence_used=1
-node1-1     | 2026-12-09T16:58:34.952738926Z [EXIT     ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | store_status=COMMITTED r=1
-node1-1     | 2026-12-09T16:58:34.952756840Z [RELEASE  ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] -> mantendo token local
-node1-1     | 2026-12-09T16:58:34.952762460Z [COMMITTED] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | R=1 term=1 idx=2
-node1-1     | 2026-12-09T16:58:34.955763823Z [REQUEST  ] node=node1 | req=f1seed-002 | token=True | fence=1 | father=None | next=[] 
-node1-1     | 2026-12-09T16:58:34.955788920Z [ACQUIRE  ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | wait_ms=0.03 | fence_issued=2
-node1-1     | 2026-12-09T16:58:34.955792668Z [ENTER    ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | fence_used=2
-node1-1     | 2026-12-09T16:58:34.964409718Z [EXIT     ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | store_status=COMMITTED r=2
-node1-1     | 2026-12-09T16:58:34.964422312Z [RELEASE  ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] -> mantendo token local
-node1-1     | 2026-12-09T16:58:34.964425949Z [COMMITTED] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | R=2 term=1 idx=3
-node1-1     | 2026-12-09T16:58:34.967220978Z [REQUEST  ] node=node1 | req=f1seed-003 | token=True | fence=2 | father=None | next=[] 
-node1-1     | 2026-12-09T16:58:34.967233883Z [ACQUIRE  ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | wait_ms=0.03 | fence_issued=3
-node1-1     | 2026-12-09T16:58:34.967237400Z [ENTER    ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | fence_used=3
-observer-1  | 2026-12-09T16:58:34.979793377Z [OBSERVER] END   | node=node1 | req=f1stale-001 | ativos=0
-node1-1     | 2026-12-09T16:58:34.973865805Z [EXIT     ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | store_status=COMMITTED r=3
-node1-1     | 2026-12-09T16:58:34.973874401Z [RELEASE  ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] -> mantendo token local
-store1-1    | 2026-12-09T16:58:34.048539490Z [LEADER     ] store1 | term=1 role=LEADER commit=0 app=0 R=0 | Eleito LÍDER no term=1 | noop_idx=1
-node1-1     | 2026-12-09T16:58:34.973881114Z [COMMITTED] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | R=3 term=1 idx=4
-node1-1     | 2026-12-09T16:58:34.976819246Z [REQUEST  ] node=node1 | req=f1stale-001 | token=True | fence=3 | father=None | next=[] 
-observer-1  | 2026-12-09T16:58:34.984120823Z [OBSERVER] BEGIN | node=node1 | req=f1seed-004 | ativos=1
-observer-1  | 2026-12-09T16:58:34.990503921Z [OBSERVER] END   | node=node1 | req=f1seed-004 | ativos=0
-store1-1    | 2026-12-09T16:58:34.978833380Z [FENCING_REJ] store1 | term=1 role=LEADER commit=4 app=4 R=3 | Rejeitado req=f1stale-001 fencing=1 < max=3
-node1-1     | 2026-12-09T16:58:34.976835577Z [ACQUIRE  ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | wait_ms=0.03 | fence_issued=4
-node1-1     | 2026-12-09T16:58:34.976838914Z [ENTER    ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | fence_used=1
-node1-1     | 2026-12-09T16:58:34.980314779Z [EXIT     ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | store_status=STALE_FENCING_TOKEN r=3
-node1-1     | 2026-12-09T16:58:34.980331170Z [RELEASE  ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] -> mantendo token local
-node1-1     | 2026-12-09T16:58:34.980341400Z [FENCING_REJ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | {'status': 'STALE_FENCING_TOKEN', 'store_id': 'store1', 'request_id': 'f1stale-001', 'fencing_token': 1, 'max_fencing_token': 3, 'r_value': 3}
-node1-1     | 2026-12-09T16:58:34.983349475Z [REQUEST  ] node=node1 | req=f1seed-004 | token=True | fence=4 | father=None | next=[] 
-node1-1     | 2026-12-09T16:58:34.983366798Z [ACQUIRE  ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | wait_ms=0.03 | fence_issued=5
-node1-1     | 2026-12-09T16:58:34.983370254Z [ENTER    ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | fence_used=5
-node1-1     | 2026-12-09T16:58:34.991209224Z [EXIT     ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | store_status=COMMITTED r=4
-node1-1     | 2026-12-09T16:58:34.991223050Z [RELEASE  ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] -> mantendo token local
-node1-1     | 2026-12-09T16:58:34.991226857Z [COMMITTED] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | R=4 term=1 idx=5
+store3-1  | 2026-12-18T06:46:13.360649223Z [INIT] store3 carregou disco | term=0 | voted_for=None | log_len=0
+store3-1  | 2026-12-18T06:46:13.386004749Z [INIT] Store Raft store3 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store3
+store3-1  | 2026-12-18T06:46:13.918000031Z [VOTE_GRANT ] store3 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store2 para term=1
+store1-1  | 2026-12-18T06:46:13.873598300Z [INIT] store1 carregou disco | term=0 | voted_for=None | log_len=0
+store1-1  | 2026-12-18T06:46:13.899387957Z [INIT] Store Raft store1 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store1
+store1-1  | 2026-12-18T06:46:13.917367885Z [VOTE_GRANT ] store1 | term=1 role=FOLLOWER commit=0 app=0 R=0 | Votou em store2 para term=1
+node1-1   | 2026-12-18T06:46:13.992849707Z [INIT] node1 iniciado | father=None | token=True | sync=True | store_peers=['http://store1:7000', 'http://store2:7000', 'http://store3:7000']
+node1-1   | 2026-12-18T06:46:15.013537390Z [REQUEST  ] node=node1 | req=f1seed-001 | token=True | fence=0 | father=None | next=[] 
+node1-1   | 2026-12-18T06:46:15.013575151Z [ACQUIRE  ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | wait_ms=0.05 | fence_issued=1
+observer-1  | 2026-12-18T06:46:13.508065349Z [OBSERVER] Iniciando na porta 9000...
+observer-1  | 2026-12-18T06:46:15.014474822Z [OBSERVER] BEGIN | node=node1 | req=f1seed-001 | ativos=1
+node1-1     | 2026-12-18T06:46:15.013579539Z [ENTER    ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | fence_used=1
+observer-1  | 2026-12-18T06:46:15.022324806Z [OBSERVER] END   | node=node1 | req=f1seed-001 | ativos=0
+node1-1     | 2026-12-18T06:46:15.022628170Z [EXIT     ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | store_status=COMMITTED r=1
+store2-1    | 2026-12-18T06:46:13.107309042Z [INIT] store2 carregou disco | term=0 | voted_for=None | log_len=0
+observer-1  | 2026-12-18T06:46:15.026333707Z [OBSERVER] BEGIN | node=node1 | req=f1seed-002 | ativos=1
+observer-1  | 2026-12-18T06:46:15.031459430Z [OBSERVER] END   | node=node1 | req=f1seed-002 | ativos=0
+observer-1  | 2026-12-18T06:46:15.034527060Z [OBSERVER] BEGIN | node=node1 | req=f1seed-003 | ativos=1
+store2-1    | 2026-12-18T06:46:13.129310485Z [INIT] Store Raft store2 ouvindo na porta 7000 | peers=['store1', 'store2', 'store3'] | data_dir=/data/raft/store2
+observer-1  | 2026-12-18T06:46:15.041491821Z [OBSERVER] END   | node=node1 | req=f1seed-003 | ativos=0
+store2-1    | 2026-12-18T06:46:13.863502459Z [ELECTION   ] store2 | term=1 role=CANDIDATE commit=0 app=0 R=0 | Iniciando eleição para term=1 (last_idx=0, last_term=0)
+store2-1    | 2026-12-18T06:46:13.922432092Z [LEADER     ] store2 | term=1 role=LEADER commit=0 app=0 R=0 | Eleito LÍDER no term=1 | noop_idx=1
+observer-1  | 2026-12-18T06:46:15.045298729Z [OBSERVER] BEGIN | node=node1 | req=f1stale-001 | ativos=1
+store2-1    | 2026-12-18T06:46:15.046267040Z [FENCING_REJ] store2 | term=1 role=LEADER commit=4 app=4 R=3 | Rejeitado req=f1stale-001 fencing=1 < max=3
+observer-1  | 2026-12-18T06:46:15.047287580Z [OBSERVER] END   | node=node1 | req=f1stale-001 | ativos=0
+observer-1  | 2026-12-18T06:46:15.050740469Z [OBSERVER] BEGIN | node=node1 | req=f1seed-004 | ativos=1
+observer-1  | 2026-12-18T06:46:15.056210553Z [OBSERVER] END   | node=node1 | req=f1seed-004 | ativos=0
+node1-1     | 2026-12-18T06:46:15.022641455Z [RELEASE  ] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:46:15.022645242Z [COMMITTED] node=node1 | req=f1seed-001 | token=True | fence=1 | father=None | next=[] | R=1 term=1 idx=2
+node1-1     | 2026-12-18T06:46:15.025583378Z [REQUEST  ] node=node1 | req=f1seed-002 | token=True | fence=1 | father=None | next=[] 
+node1-1     | 2026-12-18T06:46:15.025608075Z [ACQUIRE  ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | wait_ms=0.03 | fence_issued=2
+node1-1     | 2026-12-18T06:46:15.025612543Z [ENTER    ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | fence_used=2
+node1-1     | 2026-12-18T06:46:15.031733879Z [EXIT     ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | store_status=COMMITTED r=2
+node1-1     | 2026-12-18T06:46:15.031744358Z [RELEASE  ] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:46:15.031748065Z [COMMITTED] node=node1 | req=f1seed-002 | token=True | fence=2 | father=None | next=[] | R=2 term=1 idx=3
+node1-1     | 2026-12-18T06:46:15.033783454Z [REQUEST  ] node=node1 | req=f1seed-003 | token=True | fence=2 | father=None | next=[] 
+node1-1     | 2026-12-18T06:46:15.033804965Z [ACQUIRE  ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | wait_ms=0.04 | fence_issued=3
+node1-1     | 2026-12-18T06:46:15.033808401Z [ENTER    ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | fence_used=3
+node1-1     | 2026-12-18T06:46:15.041861470Z [EXIT     ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | store_status=COMMITTED r=3
+node1-1     | 2026-12-18T06:46:15.041879904Z [RELEASE  ] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:46:15.041883621Z [COMMITTED] node=node1 | req=f1seed-003 | token=True | fence=3 | father=None | next=[] | R=3 term=1 idx=4
+node1-1     | 2026-12-18T06:46:15.044365404Z [REQUEST  ] node=node1 | req=f1stale-001 | token=True | fence=3 | father=None | next=[] 
+node1-1     | 2026-12-18T06:46:15.044392115Z [ACQUIRE  ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | wait_ms=0.03 | fence_issued=4
+node1-1     | 2026-12-18T06:46:15.044395662Z [ENTER    ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | fence_used=1
+node1-1     | 2026-12-18T06:46:15.047616612Z [EXIT     ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | store_status=STALE_FENCING_TOKEN r=3
+node1-1     | 2026-12-18T06:46:15.047632733Z [RELEASE  ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:46:15.047651729Z [FENCING_REJ] node=node1 | req=f1stale-001 | token=True | fence=4 | father=None | next=[] | {'status': 'STALE_FENCING_TOKEN', 'store_id': 'store2', 'request_id': 'f1stale-001', 'fencing_token': 1, 'max_fencing_token': 3, 'r_value': 3}
+node1-1     | 2026-12-18T06:46:15.049981845Z [REQUEST  ] node=node1 | req=f1seed-004 | token=True | fence=4 | father=None | next=[] 
+node1-1     | 2026-12-18T06:46:15.050037520Z [ACQUIRE  ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | wait_ms=0.05 | fence_issued=5
+node1-1     | 2026-12-18T06:46:15.050061265Z [ENTER    ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | fence_used=5
+node1-1     | 2026-12-18T06:46:15.056526370Z [EXIT     ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | store_status=COMMITTED r=4
+node1-1     | 2026-12-18T06:46:15.056546899Z [RELEASE  ] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] -> mantendo token local
+node1-1     | 2026-12-18T06:46:15.056550746Z [COMMITTED] node=node1 | req=f1seed-004 | token=True | fence=5 | father=None | next=[] | R=4 term=1 idx=5

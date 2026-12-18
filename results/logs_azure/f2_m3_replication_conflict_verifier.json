@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "authoritative_store": "store2",
+  "authoritative_store": "store3",
   "quorum_readable": true,
   "alive_replicas": 3,
   "total_cluster_replicas": 3,
@@ -9,7 +9,7 @@
   "r_counter": 50,
   "r_history_len": 50,
   "sync_verification": {
-    "total_completed": 52,
+    "total_completed": 51,
     "overlap_events": 0,
     "max_concurrent": 1
   },
@@ -19,11 +19,11 @@
     "unknown_final": 0,
     "stale_fencing": 0,
     "not_applied_final": 0,
-    "total_attempts": 52,
-    "total_retries": 2,
+    "total_attempts": 51,
+    "total_retries": 1,
     "client_dedup_hits": 0,
-    "latency_p50_ms": 46.02,
-    "latency_p95_ms": 2211.34
+    "latency_p50_ms": 41.83,
+    "latency_p95_ms": 643.85
   },
   "classification_counts": {
     "applied_once": 50,
@@ -116,10 +116,10 @@
       "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 1
+      "log_conflicts_resolved": 0
     },
     "store2": {
-      "role": "LEADER",
+      "role": "FOLLOWER",
       "term": 4,
       "commit_index": 52,
       "last_applied": 52,
@@ -130,10 +130,10 @@
       "dedup_hits": 0,
       "fencing_rejections": 0,
       "log_conflicts_detected": 0,
-      "log_conflicts_resolved": 0
+      "log_conflicts_resolved": 1
     },
     "store3": {
-      "role": "FOLLOWER",
+      "role": "LEADER",
       "term": 4,
       "commit_index": 52,
       "last_applied": 52,

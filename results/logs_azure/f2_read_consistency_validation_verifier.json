@@ -22,8 +22,8 @@
     "total_attempts": 0,
     "total_retries": 0,
     "client_dedup_hits": 0,
-    "latency_p50_ms": 21.99,
-    "latency_p95_ms": 24.13
+    "latency_p50_ms": 22.32,
+    "latency_p95_ms": 23.87
   },
   "classification_counts": {
     "applied_once": 8,
@@ -64,7 +64,7 @@
   "replicas": {
     "store1": {
       "role": "LEADER",
-      "term": 1,
+      "term": 5,
       "commit_index": 9,
       "last_applied": 9,
       "counter": 8,
@@ -78,7 +78,7 @@
     },
     "store2": {
       "role": "FOLLOWER",
-      "term": 1,
+      "term": 5,
       "commit_index": 9,
       "last_applied": 9,
       "counter": 8,
@@ -92,7 +92,7 @@
     },
     "store3": {
       "role": "FOLLOWER",
-      "term": 1,
+      "term": 5,
       "commit_index": 9,
       "last_applied": 9,
       "counter": 8,

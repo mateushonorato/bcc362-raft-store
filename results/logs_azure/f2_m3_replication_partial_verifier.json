@@ -22,8 +22,8 @@
     "total_attempts": 51,
     "total_retries": 1,
     "client_dedup_hits": 1,
-    "latency_p50_ms": 54.66,
-    "latency_p95_ms": 584.91
+    "latency_p50_ms": 47.92,
+    "latency_p95_ms": 669.03
   },
   "classification_counts": {
     "applied_once": 50,
