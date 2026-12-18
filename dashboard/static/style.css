@@ -1,11 +1,17 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+:root {
+    color-scheme: dark;
+}
+
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
     color: #fff;
     min-height: 100vh;
-    padding: 15px;
+    padding: 12px 15px 18px 15px;
+    overflow-x: hidden;
+    color-scheme: dark;
 }
 
 /* HEADER */
@@ -100,14 +106,14 @@ main {
     padding-bottom: 8px;
 }
 
-/* Posicionamento dos painéis */
-#store-panel { grid-column: 1 / span 3; grid-row: 1; }
-#topology-panel { grid-column: 1; grid-row: 2 / span 2; }
-#logs-panel { grid-column: 2 / span 2; grid-row: 2; }
-#timeline-panel { grid-column: 2; grid-row: 3; }
-#attack-panel { grid-column: 3; grid-row: 3; }
-#metrics-panel { grid-column: 1; grid-row: 4; }
-#heatmap-panel { grid-column: 2 / span 2; grid-row: 4; }
+/* Posicionamento uniforme dos painéis do Dashboard definitivo */
+main.dashboard-main {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    margin-bottom: 14px;
+}
 
 /* Topologia */
 #mermaid-graph {
@@ -240,22 +246,17 @@ main {
     box-shadow: 0 0 6px rgba(0, 0, 0, 0.35);
 }
 
-/* Scrollbars */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.05); }
-::-webkit-scrollbar-thumb { background: rgba(0, 255, 204, 0.3); border-radius: 3px; }
-
-/* Responsivo */
-@media (max-width: 1400px) {
-    main { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; }
-    #store-panel { grid-column: 1 / span 2; grid-row: 1; }
-    #topology-panel { grid-column: 1 / span 2; grid-row: 2; min-height: 300px; }
-    #logs-panel { grid-column: 1 / span 2; grid-row: 3; }
-    #timeline-panel { grid-column: 1; grid-row: 4; }
-    #attack-panel { grid-column: 2; grid-row: 4; }
-    #metrics-panel { grid-column: 1; grid-row: 5; }
-    #heatmap-panel { grid-column: 2; grid-row: 5; }
+/* Scrollbars (tema escuro consistente em todos os painéis e tabelas) */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 255, 204, 0.36) rgba(15, 23, 42, 0.65);
 }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.65); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: rgba(0, 255, 204, 0.32); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 255, 204, 0.58); }
+
+/* Responsivo legado preservado sem sobrepor variant-root */
 
 /* ==========================================================================
    NOVOS COMPONENTES: ORQUESTRADOR DE TESTES, PLAYER E MODAL DE SESSÕES

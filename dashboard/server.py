@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -241,9 +242,12 @@ cluster_state = {
     },
     "metrics": {
         "total_messages": 0,
+        "sync_messages": 0,
         "cs_entries": 0,
         "overlap_count": 0,
         "node_wait_times": {},
+        "cs_durations_ms": [],
+        "cs_timestamps": [],
     },
     "store": {
         "replicas": {},
@@ -261,12 +265,157 @@ cluster_state = {
     "recent_timeline": [],
 }
 
+_replica_dedup_prev: dict[str, int] = {}
+_replica_fencing_prev: dict[str, int] = {}
+_cs_begin_mono: dict[str, float] = {}
+_full_wal_cache: dict[str, list[dict]] = {}
+_ELECTION_LOG_RE = re.compile(r"^\[([^\]]+)\]\s+ELECTION\s+term=(\d+)")
 
-def append_dashboard_log(msg: str, sender: str = "sistema", kw_hint: str | None = None):
+_LOG_RETENTION_LIMITS = {
+    "sync": 120,
+    "raft": 120,
+    "fault": 120,
+    "system": 40,
+}
+
+
+def _classify_log_categories(msg: str, sender: str = "") -> list[str]:
+    """Classifica uma linha de log com múltiplas tags para filtros e retenção independente."""
+    text = str(msg or "")
+    snd = str(sender or "")
+    cats: list[str] = []
+
+    is_fault = any(
+        kw in text
+        for kw in (
+            "CRASH",
+            "derrubado",
+            "FENCING",
+            "STALE_FENCING",
+            "Fencing F1",
+            "UNKNOWN",
+            "Muro CP",
+            "VIOLACAO",
+            "Eleição sem quórum",
+            "Hook F2",
+            "HOOK_PAUSE",
+            "HOOK_CRASH",
+            "TRUNCATE_CONFLICT",
+        )
+    )
+    is_raft = snd.startswith("store") or any(
+        kw in text
+        for kw in (
+            "[store",
+            "[STORE]",
+            "LÍDER",
+            "STEP_DOWN",
+            "DEDUP",
+            "REINTEGRAÇÃO",
+            "restauradas",
+            "COMMIT R=",
+            "TRUNCATE_CONFLICT",
+            "Hook F2",
+            "HOOK_",
+            "Eleição sem quórum",
+            "CRASH",
+        )
+    )
+    is_sync = (not snd.startswith("store")) and (
+        snd.startswith("node")
+        or any(
+            kw in text
+            for kw in (
+                "[node",
+                "REV_PATH",
+                "TOKEN",
+                "REQUEST",
+                "ENTER",
+                "EXIT",
+                "RELEASE",
+                "COMMITTED",
+            )
+        )
+    )
+
+    if is_sync:
+        cats.append("sync")
+    if is_raft:
+        cats.append("raft")
+    if is_fault:
+        cats.append("fault")
+    if not cats:
+        cats.append("system")
+    return cats
+
+
+def _trim_recent_logs() -> None:
+    """Preserva entradas recentes de cada categoria para o flood Sync não apagar Raft/Falhas."""
+    counts = {"sync": 0, "raft": 0, "fault": 0, "system": 0}
+    kept: list[dict] = []
+    for entry in cluster_state["recent_logs"]:
+        cats = entry.get("categories") or _classify_log_categories(
+            entry.get("msg", ""), entry.get("sender", "")
+        )
+        entry["categories"] = cats
+        # Mantém se ao menos uma categoria relevante ainda tiver quota
+        should_keep = False
+        for cat in cats:
+            if counts.get(cat, 0) < _LOG_RETENTION_LIMITS.get(cat, 40):
+                should_keep = True
+                break
+        if should_keep:
+            kept.append(entry)
+            for cat in cats:
+                counts[cat] = counts.get(cat, 0) + 1
+    cluster_state["recent_logs"] = kept
+
+
+def append_dashboard_log(
+    msg: str,
+    sender: str = "sistema",
+    kw_hint: str | None = None,
+    categories: list[str] | None = None,
+):
     ts = datetime.now().astimezone().isoformat()
-    cluster_state["recent_logs"].insert(0, {"ts": ts, "msg": msg, "sender": sender})
-    if len(cluster_state["recent_logs"]) > 100:
-        cluster_state["recent_logs"].pop()
+    elec_match = _ELECTION_LOG_RE.match(msg.strip())
+    if elec_match:
+        elec_store = elec_match.group(1) or sender
+        elec_term = int(elec_match.group(2))
+        for existing in cluster_state["recent_logs"][:5]:
+            if existing.get("election_collapsed") and existing.get("sender") == elec_store:
+                first_t = int(existing.get("first_term", elec_term))
+                cnt = int(existing.get("count", 1)) + 1
+                existing["last_term"] = elec_term
+                existing["count"] = cnt
+                existing["ts"] = ts
+                existing["categories"] = ["raft", "fault"]
+                existing["msg"] = (
+                    f"[{elec_store}] 🔁 Eleição sem quórum: termos T{first_t} → T{elec_term} (×{cnt})"
+                )
+                return
+        cluster_state["recent_logs"].insert(
+            0,
+            {
+                "ts": ts,
+                "msg": f"[{elec_store}] 🔁 Eleição sem quórum: termos T{elec_term} → T{elec_term} (×1)",
+                "sender": elec_store,
+                "categories": ["raft", "fault"],
+                "election_collapsed": True,
+                "first_term": elec_term,
+                "last_term": elec_term,
+                "count": 1,
+            },
+        )
+        _trim_recent_logs()
+        return
+
+    cats = list(categories) if categories else _classify_log_categories(msg, sender)
+    cluster_state["recent_logs"].insert(
+        0,
+        {"ts": ts, "msg": msg, "sender": sender, "categories": cats},
+    )
+    _trim_recent_logs()
 
     keywords = ["REQUEST", "TOKEN", "REV_PATH", "ENTER", "EXIT", "COMMITTED", "STORE", "LEADER", "CRASH", "FENCING", "TRUNCATE"]
     matched = kw_hint
@@ -289,6 +438,15 @@ def append_dashboard_log(msg: str, sender: str = "sistema", kw_hint: str | None 
             cluster_state["recent_timeline"].pop()
 
 
+def _is_sync_protocol_event(event_type: str, sender: str | None, msg: str | None) -> bool:
+    """Identifica mensagens puras do protocolo Naimi-Tréhel (TP2), isolando telemetria do Raft."""
+    if event_type in ("TOPOLOGY", "QUEUE"):
+        return True
+    if event_type == "LOG" and sender and str(sender).startswith("node") and msg:
+        return any(kw in msg for kw in ("REQUEST", "TOKEN", "REV_PATH", "RELEASE"))
+    return False
+
+
 def update_cluster_state(body: dict):
     event_type = body.get("type", "LOG")
     sender = body.get("node_id") or body.get("node")
@@ -303,6 +461,8 @@ def update_cluster_state(body: dict):
             pass
 
     cluster_state["metrics"]["total_messages"] += 1
+    if _is_sync_protocol_event(event_type, sender, body.get("message")):
+        cluster_state["metrics"]["sync_messages"] += 1
 
     if event_type == "TOPOLOGY":
         if body.get("edges"):
@@ -354,8 +514,22 @@ def update_cluster_state(body: dict):
             elif ev == "END" and nid and nid in cluster_state["topology"]["in_cs"]:
                 cluster_state["topology"]["in_cs"].remove(nid)
         body["in_cs"] = list(cluster_state["topology"]["in_cs"])
-        if ev == "END":
+        if ev == "BEGIN" and nid:
+            _cs_begin_mono[nid] = time.monotonic()
+        elif ev == "END":
             cluster_state["metrics"]["cs_entries"] += 1
+            now_wall = time.time()
+            ts_list = cluster_state["metrics"].setdefault("cs_timestamps", [])
+            ts_list.append(now_wall)
+            cutoff = now_wall - 10.0
+            cluster_state["metrics"]["cs_timestamps"] = [t for t in ts_list if t >= cutoff]
+            if nid and nid in _cs_begin_mono:
+                dur_ms = round(max(0.0, (time.monotonic() - _cs_begin_mono.pop(nid)) * 1000.0), 2)
+                durs = cluster_state["metrics"].setdefault("cs_durations_ms", [])
+                durs.append(dur_ms)
+                if len(durs) > 50:
+                    durs.pop(0)
+                body["cs_duration_ms"] = dur_ms
         if body.get("overlap"):
             cluster_state["metrics"]["overlap_count"] += 1
 
@@ -397,18 +571,69 @@ def _recompute_store_summary():
     )
 
     cluster_state["store"]["leader_id"] = leader.get("store_id") if leader else None
-    cluster_state["store"]["term"] = int(best.get("term", 0)) if best else 0
-    cluster_state["store"]["r_counter"] = int(best.get("counter", 0)) if best else 0
-    cluster_state["store"]["recent_history"] = list(best.get("recent_history", [])) if best else []
-    cluster_state["store"]["dedup_hits"] = sum(int(r.get("dedup_hits", 0)) for r in alive)
-    cluster_state["store"]["fencing_rejections"] = sum(int(r.get("fencing_rejections", 0)) for r in alive)
-    cluster_state["store"]["max_fencing_token"] = max((int(r.get("max_fencing_token", 0)) for r in alive), default=0)
+    if best:
+        cluster_state["store"]["term"] = int(best.get("term", 0))
+        cluster_state["store"]["r_counter"] = int(best.get("counter", 0))
+        cluster_state["store"]["recent_history"] = list(best.get("recent_history", []))
+
+    # Acumuladores monotônicos evitam zerar métricas quando um líder cai ou reinicia
+    dedup_total = int(cluster_state["store"].get("dedup_hits", 0))
+    fencing_total = int(cluster_state["store"].get("fencing_rejections", 0))
+    for sid, r in replicas.items():
+        if not r.get("alive"):
+            continue
+        cur_d = int(r.get("dedup_hits", 0))
+        prev_d = _replica_dedup_prev.get(sid, 0)
+        dedup_total += (cur_d - prev_d) if cur_d >= prev_d else cur_d
+        _replica_dedup_prev[sid] = cur_d
+
+        cur_f = int(r.get("fencing_rejections", 0))
+        prev_f = _replica_fencing_prev.get(sid, 0)
+        fencing_total += (cur_f - prev_f) if cur_f >= prev_f else cur_f
+        _replica_fencing_prev[sid] = cur_f
+
+    cluster_state["store"]["dedup_hits"] = dedup_total
+    cluster_state["store"]["fencing_rejections"] = fencing_total
+    max_alive = max((int(r.get("max_fencing_token", 0)) for r in alive), default=0)
+    prev_max_fence = int(cluster_state["store"].get("max_fencing_token", 0))
+    cluster_state["store"]["max_fencing_token"] = max(prev_max_fence, max_alive)
 
     sigs = {
         (int(r.get("counter", 0)), int(r.get("commit_index", 0)), int(r.get("last_applied", 0)))
         for r in alive
     }
     cluster_state["store"]["converged"] = len(alive) > 0 and len(sigs) == 1
+
+
+def _normalize_wal_entries(raw_entries: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for e in raw_entries or []:
+        if not isinstance(e, dict) or e.get("index") is None:
+            continue
+        out.append(
+            {
+                "index": int(e["index"]),
+                "term": int(e.get("term", 0)),
+                "type": e.get("type", "WRITE"),
+                "request_id": e.get("request_id"),
+                "fencing_token": e.get("fencing_token"),
+                "sync_node": e.get("sync_node"),
+            }
+        )
+    return out
+
+
+def _merge_recent_log_into_cache(sid: str, log_length: int, recent_log: list[dict]) -> list[dict]:
+    """Mescla janela recent_log no cache WAL completo da réplica, respeitando truncamentos."""
+    cached = _full_wal_cache.get(sid, [])
+    by_idx = {int(e["index"]): e for e in cached if int(e.get("index", 0)) <= int(log_length)}
+    for entry in _normalize_wal_entries(recent_log):
+        idx = entry["index"]
+        if idx <= int(log_length):
+            by_idx[idx] = entry
+    merged = [by_idx[i] for i in sorted(by_idx.keys())]
+    _full_wal_cache[sid] = merged
+    return merged
 
 
 def poll_stores_sync() -> dict:
@@ -423,6 +648,7 @@ def poll_stores_sync() -> dict:
     for sid, st in statuses.items():
         if st:
             new_replicas[sid] = {**st, "alive": True}
+            _merge_recent_log_into_cache(sid, int(st.get("log_length", 0)), st.get("recent_log", []))
         else:
             prev = cluster_state["store"]["replicas"].get(sid, {})
             new_replicas[sid] = {
@@ -443,6 +669,88 @@ def poll_stores_sync() -> dict:
     cluster_state["store"]["replicas"] = new_replicas
     _recompute_store_summary()
     return json.loads(json.dumps(cluster_state["store"]))
+
+
+def fetch_full_wal_sync() -> dict:
+    """Busca /store/state de todas as réplicas vivas para montar o WAL completo no Raio-X."""
+    peers = get_store_peers()
+    with ThreadPoolExecutor(max_workers=max(3, len(peers))) as pool:
+        futs = {
+            sid: pool.submit(_get_json_sync, f"{url}/store/state", 1.2)
+            for sid, url in peers.items()
+        }
+        states = {sid: fut.result() for sid, fut in futs.items()}
+
+    out_replicas: dict[str, dict] = {}
+    for sid in sorted(peers.keys()):
+        st = states.get(sid)
+        cached_snap = cluster_state["store"]["replicas"].get(sid, {})
+        if st and isinstance(st, dict):
+            entries = _normalize_wal_entries(st.get("log", []))
+            _full_wal_cache[sid] = entries
+            out_replicas[sid] = {
+                "store_id": sid,
+                "alive": True,
+                "role": st.get("role", cached_snap.get("role", "FOLLOWER")),
+                "term": int(st.get("term", cached_snap.get("term", 0))),
+                "log_length": len(entries),
+                "commit_index": int(st.get("commit_index", cached_snap.get("commit_index", 0))),
+                "counter": int(st.get("counter", cached_snap.get("counter", 0))),
+                "log": entries,
+            }
+        else:
+            frozen = list(_full_wal_cache.get(sid) or _normalize_wal_entries(cached_snap.get("recent_log", [])))
+            out_replicas[sid] = {
+                "store_id": sid,
+                "alive": bool(cached_snap.get("alive", False)),
+                "role": cached_snap.get("role", "CRASHED") if not cached_snap.get("alive") else cached_snap.get("role", "FOLLOWER"),
+                "term": int(cached_snap.get("term", 0)),
+                "log_length": int(cached_snap.get("log_length", len(frozen))),
+                "commit_index": int(cached_snap.get("commit_index", 0)),
+                "counter": int(cached_snap.get("counter", 0)),
+                "log": frozen,
+            }
+    return {"replicas": out_replicas}
+
+
+def fetch_full_history_sync(limit: int = 0) -> dict:
+    """Busca o histórico completo aplicado de R no líder (ou réplica mais atualizada)."""
+    peers = get_store_peers()
+    replicas = cluster_state["store"].get("replicas", {})
+    leader_id = cluster_state["store"].get("leader_id")
+    ordered_ids: list[str] = []
+    if leader_id and leader_id in peers:
+        ordered_ids.append(leader_id)
+    alive_others = [
+        sid
+        for sid, info in replicas.items()
+        if sid in peers and sid not in ordered_ids and info.get("alive")
+    ]
+    alive_others.sort(
+        key=lambda sid: (int(replicas[sid].get("commit_index", 0)), int(replicas[sid].get("term", 0))),
+        reverse=True,
+    )
+    ordered_ids.extend(alive_others)
+    for sid in sorted(peers.keys()):
+        if sid not in ordered_ids:
+            ordered_ids.append(sid)
+
+    for sid in ordered_ids:
+        st = _get_json_sync(f"{peers[sid]}/store/state", 1.5)
+        if st and isinstance(st.get("history"), list):
+            hist = list(st["history"])
+            return {
+                "total": len(hist),
+                "history": hist[-limit:] if limit > 0 else hist,
+                "source": sid,
+            }
+
+    fallback = list(cluster_state["store"].get("recent_history", []))
+    return {
+        "total": max(len(fallback), int(cluster_state["store"].get("r_counter", 0))),
+        "history": fallback[-limit:] if limit > 0 else fallback,
+        "source": "cache",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +824,10 @@ async def _store_poller_loop():
                             v.get("fencing_rejections"),
                             v.get("log_conflicts_resolved"),
                             v.get("active_hooks"),
+                            [
+                                (e.get("index"), e.get("term"), e.get("type"), e.get("request_id"))
+                                for e in (v.get("recent_log") or [])[-6:]
+                            ],
                         )
                         for k, v in snapshot.get("replicas", {}).items()
                     },
@@ -557,6 +869,8 @@ workload_status: dict = {
     "scenario": None,
     "completed": 0,
     "total": 0,
+    "unknown": 0,
+    "fencing_blocked": 0,
     "message": "Nenhum teste em execução.",
 }
 
@@ -685,6 +999,30 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                 if not workload_status["running"] or (gen is not None and workload_generation != gen):
                     return
                 workload_status["completed"] += 1
+                leader_sid = resp.get("store_leader") or cluster_state["store"].get("leader_id") or "store"
+                dedup_suffix = " · ♻️ DEDUP" if resp.get("deduplicated") else ""
+                append_dashboard_log(
+                    f"[{leader_sid}] ✅ COMMIT R={resp.get('r_value')} (T{resp.get('term')}/idx {resp.get('log_index')} · {node_id} · f={resp.get('fencing_token')}{dedup_suffix})",
+                    sender=leader_sid,
+                    kw_hint="STORE",
+                    categories=["raft"],
+                )
+                await broadcast_and_record(
+                    {
+                        "type": "WRITE_OUTCOME",
+                        "node_id": node_id,
+                        "request_id": req_id,
+                        "outcome": "COMMITTED",
+                        "fencing_token": resp.get("fencing_token"),
+                        "store_leader": resp.get("store_leader"),
+                        "term": resp.get("term"),
+                        "log_index": resp.get("log_index"),
+                        "r_value": resp.get("r_value"),
+                        "deduplicated": bool(resp.get("deduplicated", False)),
+                        "latency_ms": round(total_ms, 2),
+                        "ts": datetime.now().astimezone().isoformat(),
+                    }
+                )
                 await manager.broadcast({"type": "WORKLOAD_PROGRESS", "status": workload_status})
                 break
 
@@ -704,6 +1042,20 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                     },
                 )
                 final_sent = True
+                workload_status["fencing_blocked"] += 1
+                await broadcast_and_record(
+                    {
+                        "type": "WRITE_OUTCOME",
+                        "node_id": node_id,
+                        "request_id": req_id,
+                        "outcome": "STALE_FENCING_TOKEN",
+                        "fencing_token": resp.get("fencing_token"),
+                        "store_leader": cluster_state["store"].get("leader_id"),
+                        "reason": resp.get("reason", "STALE_FENCING_TOKEN"),
+                        "latency_ms": round(total_ms, 2),
+                        "ts": datetime.now().astimezone().isoformat(),
+                    }
+                )
                 break
 
             await asyncio.sleep(0.5)
@@ -722,6 +1074,25 @@ async def run_node_workload(node_id: str, client_id: str, num_requests: int, min
                     "latency_ms": round(total_ms, 2),
                     "reason": last_reason,
                 },
+            )
+            workload_status["unknown"] += 1
+            append_dashboard_log(
+                f"[{node_id}] 🔒 Muro CP → UNKNOWN ({req_id} · {last_reason})",
+                sender=node_id,
+                kw_hint="STORE",
+                categories=["fault"],
+            )
+            await broadcast_and_record(
+                {
+                    "type": "WRITE_OUTCOME",
+                    "node_id": node_id,
+                    "request_id": req_id,
+                    "outcome": "UNKNOWN",
+                    "store_leader": cluster_state["store"].get("leader_id"),
+                    "reason": last_reason,
+                    "latency_ms": round(total_ms, 2),
+                    "ts": datetime.now().astimezone().isoformat(),
+                }
             )
 
         if seq < num_requests and max_sleep > 0 and workload_status["running"] and (gen is None or workload_generation == gen):
@@ -779,6 +1150,22 @@ async def websocket_endpoint(ws: WebSocket):
 async def root():
     with open("dashboard/static/index.html", encoding="utf-8") as f:
         return HTMLResponse(f.read())
+
+
+@app.get("/api/state")
+async def api_get_state():
+    await _run_control(poll_stores_sync)
+    return {"state": cluster_state, "workload": workload_status, "scale": current_scale}
+
+
+@app.get("/api/store/wal")
+async def api_get_full_wal():
+    return await _run_control(fetch_full_wal_sync)
+
+
+@app.get("/api/store/history")
+async def api_get_full_history(limit: int = 0):
+    return await _run_control(fetch_full_history_sync, limit)
 
 
 # ---------------------------------------------------------------------------
@@ -1121,6 +1508,20 @@ async def api_test_fencing():
             "ts": datetime.now().astimezone().isoformat(),
         }
     )
+    await broadcast_and_record(
+        {
+            "type": "WRITE_OUTCOME",
+            "node_id": "node1",
+            "request_id": req_id,
+            "outcome": stale_outcome,
+            "fencing_token": stale_token,
+            "max_fencing_token": max_fence,
+            "store_leader": new_snap.get("leader_id"),
+            "reason": resp.get("reason", stale_outcome),
+            "latency_ms": stale_lat,
+            "ts": datetime.now().astimezone().isoformat(),
+        }
+    )
     await broadcast_and_record({"type": "STORE_SNAPSHOT", "store": new_snap})
     return {"status": "ok", "stale_token": stale_token, "max_fence": max_fence, "response": resp, "store": new_snap}
 
@@ -1164,6 +1565,8 @@ async def start_workload(request: Request):
     workload_status["running"] = True
     workload_status["scenario"] = scenario
     workload_status["completed"] = 0
+    workload_status["unknown"] = 0
+    workload_status["fencing_blocked"] = 0
 
     if scenario == "step":
         targets = body.get("nodes") or [body.get("node_id", "node1")]
@@ -1210,8 +1613,36 @@ async def start_workload(request: Request):
                 if run_scenario == "disabled":
                     await _run_control(set_nodes_sync_enabled, run_nodes, True)
                 workload_status["running"] = False
-                workload_status["message"] = f"Teste '{run_scenario}' finalizado."
+                if run_scenario == "step":
+                    if workload_status["completed"] == 0 and workload_status["unknown"] > 0:
+                        workload_status["message"] = (
+                            "Escrita bloqueada em modo CP (UNKNOWN — sem quórum Raft). Token Sync liberado sem deadlock."
+                        )
+                    elif workload_status["completed"] > 0:
+                        workload_status["message"] = "Escrita confirmada (COMMITTED no Raft)."
+                    else:
+                        workload_status["message"] = "Escrita única finalizada."
+                else:
+                    workload_status["message"] = f"Teste '{run_scenario}' finalizado."
                 await manager.broadcast({"type": "WORKLOAD_DONE", "status": workload_status})
+                if run_scenario != "step":
+                    try:
+                        snap = await _run_control(poll_stores_sync)
+                        replicas = snap.get("replicas", {})
+                        alive = sum(1 for r in replicas.values() if r.get("alive"))
+                        majority = (max(len(replicas), 3) // 2) + 1
+                        if alive >= majority:
+                            report = await _run_control(
+                                tp3_verifier.collect_and_verify,
+                                get_observer_url(),
+                                list(get_store_peers().values()),
+                                0.5,
+                                False,
+                            )
+                            cluster_state["store"]["last_verifier"] = report
+                            await broadcast_and_record({"type": "VERIFIER_REPORT", "report": report})
+                    except Exception:
+                        pass
 
     asyncio.create_task(_monitor_completion(gen, scenario, nodes))
     return {"status": "started", "scenario": scenario, "scale": scale, "total": workload_status["total"]}
@@ -1247,6 +1678,8 @@ async def reset_metrics():
     workload_status["running"] = False
     workload_status["completed"] = 0
     workload_status["total"] = 0
+    workload_status["unknown"] = 0
+    workload_status["fencing_blocked"] = 0
     workload_status["message"] = "Pronto"
     for t in list(workload_tasks):
         t.cancel()
@@ -1260,13 +1693,23 @@ async def reset_metrics():
     await _run_control(reset_all_stores)
     workload_run_seq = 0
     await asyncio.sleep(0.9)
+    _replica_dedup_prev.clear()
+    _replica_fencing_prev.clear()
+    _cs_begin_mono.clear()
+    _full_wal_cache.clear()
+    cluster_state["store"]["dedup_hits"] = 0
+    cluster_state["store"]["fencing_rejections"] = 0
+    cluster_state["store"]["max_fencing_token"] = 0
     await _run_control(poll_stores_sync)
 
     cluster_state["metrics"] = {
         "total_messages": 0,
+        "sync_messages": 0,
         "cs_entries": 0,
         "overlap_count": 0,
         "node_wait_times": {},
+        "cs_durations_ms": [],
+        "cs_timestamps": [],
     }
     cluster_state["recent_logs"] = []
     cluster_state["recent_timeline"] = []
